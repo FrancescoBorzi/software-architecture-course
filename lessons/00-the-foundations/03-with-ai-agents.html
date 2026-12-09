@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>With AI agents, clean code and pattern names matter more: The Foundations, level 0</title>
+<link rel="stylesheet" href="../assets/style.css">
+<link rel="stylesheet" href="../assets/diagrams.css">
+</head>
+<body>
+<main>
+<header class="lesson-header">
+  <p class="kicker">Level 0, The Foundations &middot; part 3 of 10 &middot; about 7 minutes</p>
+  <h1>With AI agents, clean code and pattern names matter more</h1>
+</header>
+
+
+<h2>The problem: "an agent writes my code now"</h2>
+<p>A developer works with an AI agent: a program that reads the code, writes changes and runs commands, when it is asked in plain language. Two questions come up at once. If an agent writes the code, does clean code still matter? And if the agent knows every pattern, why learn them?</p>
+
+<h2>An agent writes like the code that it finds</h2>
+<p>Before an agent writes, it reads the code around its task. So it probably takes that code as its example. In tidy code it then writes tidy code. In messy code it adds more mess, and much faster than a person would: an agent makes many changes in a short time.</p>
+<p>So the broken windows of <a href="02-technical-debt.html">Part 2</a>, the small messes that invite more mess, matter even more with an agent. Google's DORA report of 2025, a yearly study of software teams, says it in one sentence: "AI doesn't fix a team; it amplifies what's already there."</p>
+<p>How the system is built matters too. In a loosely coupled system, one part can change while the other parts stay as they are. In a tightly coupled system, a change in one part forces changes in other parts.</p>
+<p>The report says which teams gain. "Teams working in loosely coupled architectures with fast feedback loops see gains, while those constrained by tightly coupled systems and slow processes see little or no benefit." A feedback loop is fast when a developer learns soon whether a change works, for example from an automated test.</p>
+
+<h2>Pattern names are the words to steer an agent</h2>
+<p>A pattern is a well-known way to solve a problem that many developers met before. Each pattern has a name. An agent most likely knows the well-known patterns already, because many public texts describe them. But it does not always know which one is best for the problem at hand: it does not know the app's traffic, the team or the budget.</p>
+<p>So a developer needs the names both ways: to tell the agent what to use, and to understand what the agent proposes:</p>
+<div class="table-scroll">
+<table>
+  <tr><th>Who speaks</th><th>The sentence</th><th>What the developer must know</th></tr>
+  <tr><td>The developer tells the agent</td><td>"Use an outbox here."</td><td>That the pattern exists, and that it fits here. An outbox is for a message to another system that must not get lost. The app first saves the message in its own database, in the same transaction as its data: both are saved, or neither. It sends the message later. So a crash before the sending cannot lose the message.</td></tr>
+  <tr><td>The agent proposes</td><td>"Shall we use a circuit breaker here?"</td><td>What it means, what it solves and what it costs. A circuit breaker stops calling a broken service for a while, after a few failed calls.</td></tr>
+</table>
+</div>
+<p>In both cases the developer still makes the decision. The agent can build whichever pattern the developer picks, but choosing is the developer's job. To choose, the developer must know what each pattern solves and what it costs (<a href="04-trade-offs.html">Part 4</a>).</p>
+<p>More on this subject: Matt Pocock's talk "<a href="https://www.ai.engineer/talks/v4F1gFy-hqg-software-fundamentals-for-ai-coding">Software Fundamentals Matter More Than Ever</a>" (AI Engineer Europe 2026).</p>
+
+<h2>Traps</h2>
+<ul>
+  <li>If a developer accepts a pattern because the agent proposed it, nobody has weighed what the pattern costs. The agent does not know the traffic, the team or the budget.</li>
+  <li>If a team sets agents to work in messy code and cleans nothing first, the mess probably grows faster than before.</li>
+</ul>
+
+
+
+<details>
+  <summary>FAQ (1 question)</summary>
+  <p><strong>Did AI not make teams faster?</strong> Not all of them. Many people use AI. The same DORA report says: "90% of survey respondents report using AI at work". But the report also says that the gain from AI depends on two things: how the team's system is built, and how fast its feedback comes.</p>
+</details>
+
+<h2>Check yourself</h2>
+<div id="quiz"></div>
+<p>Primary source: <a href="https://cloud.google.com/blog/products/ai-machine-learning/announcing-the-2025-dora-report">Google Cloud, Announcing the 2025 DORA report</a>. It is a short summary of the report.</p>
+
+<hr>
+<footer class="lesson-footer">
+  <p>Previous: <a href="02-technical-debt.html">Technical debt, borrowed speed and its interest</a>. Next: <a href="04-trade-offs.html">Trade-offs, every fix has a price, and when to stop</a>. <a href="index.html">All parts of level 0</a>.</p>
+</footer>
+</main>
+<script src="../assets/quiz.js"></script>
+<script>
+renderQuiz('quiz', [
+  {
+    q: 'A team lets an agent add features to code that is full of quick fixes. What should the team expect?',
+    options: [
+      'The agent adds more quick fixes, fast',
+      'The agent tidies the code while working',
+      'The agent refuses to copy bad code',
+    ],
+    correct: 0,
+    explain: 'An agent reads the code around its task, and probably takes that code as its example. So in messy code it adds more mess, and faster than a person would. The DORA report says it in general: AI does not fix a team, it amplifies what is already there. So the code does not get tidy by itself.',
+  },
+  {
+    q: 'Two teams start to work with AI agents. In team A\'s system, a change in one part forces changes in other parts, and its tests take a day. In team B\'s system, one part can change while the other parts stay as they are, and its tests run in minutes. What does the DORA report of 2025 say about such teams?',
+    options: [
+      'Both gain: AI makes every team faster',
+      'Team B gains, team A hardly does',
+      'Neither gains: an agent only adds mess',
+    ],
+    correct: 1,
+    explain: 'Team B has a loosely coupled system and fast feedback. Team A has a tightly coupled system and slow feedback. The report says that teams in loosely coupled architectures with fast feedback loops see gains, and that teams held back by tightly coupled systems and slow processes see little or no benefit. So AI does not make every team faster, and it does not only add mess: the gain depends on how the system is built, and on how fast the feedback comes.',
+  },
+  {
+    q: 'A message to another system must survive a crash of the app. Which of the two patterns of this part fits?',
+    options: [
+      'A circuit breaker, which stops the calls',
+      'Either one: the agent can pick it',
+      'An outbox, which saves the message first',
+    ],
+    correct: 2,
+    explain: 'An outbox is for a message that must not get lost: the app saves it in its own database, in the same transaction as its data, and sends it later. A circuit breaker solves another problem: it stops calling a broken service for a while. And the choice is not the agent\'s: it can build either pattern, but it does not know which one fits this app.',
+  },
+  {
+    q: 'An agent proposes a pattern, and the developer accepts it because the agent proposed it. What went wrong?',
+    options: [
+      'The developer should have written it alone',
+      'Nobody has weighed what the pattern costs',
+      'The agent probably proposed the wrong pattern',
+    ],
+    correct: 1,
+    explain: 'The pattern may even be the right one. But the agent does not know the app\'s traffic, the team or the budget. So somebody must weigh what the pattern solves against what it costs here, and that is the developer\'s job. Who writes the code does not matter for that.',
+  },
+]);
+</script>
+</body>
+</html>

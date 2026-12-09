@@ -1,0 +1,295 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Testing the business logic, a mock against a fake: The Foundations, level 0</title>
+<link rel="stylesheet" href="../assets/style.css">
+<link rel="stylesheet" href="../assets/diagrams.css">
+</head>
+<body>
+<main>
+<header class="lesson-header">
+  <p class="kicker">Level 0, The Foundations &middot; part 8 of 10 &middot; about 19 minutes</p>
+  <h1>Testing the business logic, a mock against a fake</h1>
+</header>
+
+
+<h2>The problem: a test of one rule needs the technology</h2>
+<p>The webshop does three things with an order. It gives 10% off when the order is 100 euro or more. It saves the order. And it sends the customer a confirmation. All three happen in the method <code>placeOrder</code> of the class <code>OrderService</code>. So a test calls that method.</p>
+<p>In the N-layered version (<a href="05-n-layered-architecture.html">Part 5</a>), the service needs a Spring Data repository and Spring's mail sender. A real database and a real mail server are too heavy for a test of one rule. So the test must put a stand-in in their place. Such a stand-in is called a <strong>test double</strong>.</p>
+
+<h2>The N-layered test: a mocking library builds the stand-ins</h2>
+<p>The usual tool in Java is Mockito, a mocking library. A <strong>mock</strong> is a stand-in object that the library builds from a type. The test tells the mock what to return. Afterwards, the test asks the mock which calls it got.</p>
+<p>This is the set-up of the N-layered test:</p>
+<pre><code><span class="cm">// ...</span>
+class OrderServiceTest {
+    <span class="cm">// ... EMAIL, the customer's address</span>
+
+    <mark>@Mock</mark>
+    private OrderRepository orderRepository;
+    <mark>@Mock</mark>
+    private JavaMailSender mailSender;
+    @InjectMocks
+    private OrderService orderService;
+
+    @BeforeEach
+    void repositoryReturnsWhatItSaves() {
+        when(orderRepository.save(any(Order.class)))
+                .thenAnswer(invocation -&gt; invocation.getArgument(0));
+    }</code></pre>
+<ul>
+  <li><code>@Mock</code>, twice: Mockito builds a stand-in for the Spring Data repository, and one for Spring's mail sender.</li>
+  <li><code>@InjectMocks</code>: Mockito builds the real <code>OrderService</code>, and hands it the two mocks.</li>
+  <li><code>when(…).thenAnswer(…)</code>: tells the repository's mock what to do when <code>save</code> is called: give back the order that it got. The service needs that: it returns the order that <code>save</code> gives back. <code>@BeforeEach</code> runs this before every test.</li>
+</ul>
+<p>And this is its test that the customer gets a confirmation:</p>
+<pre><code>@Test
+void theCustomerGetsAConfirmationEmail() {
+    orderService.placeOrder(EMAIL, new BigDecimal("200.00"));
+
+    var captor = <mark>ArgumentCaptor.forClass(SimpleMailMessage.class)</mark>;
+    verify(mailSender).send(captor.capture());
+    assertThat(captor.getValue().getTo()).containsExactly(EMAIL);
+}</code></pre>
+<ul>
+  <li><code>@Test</code>: this annotation of JUnit, Java's test framework, marks a test method.</li>
+  <li><code>ArgumentCaptor.forClass(SimpleMailMessage.class)</code>: a Mockito object that catches the email that the service passes to the mail sender. <code>SimpleMailMessage</code> is Spring's type for a plain email.</li>
+  <li><code>verify(mailSender).send(captor.capture())</code>: checks that <code>send</code> was called on the mock, and catches the email.</li>
+  <li>The last line opens the caught email, and checks that it goes to the customer's address. <code>assertThat</code> comes from AssertJ, a library for the checks of a test.</li>
+</ul>
+<p>So this test must know how Spring builds an email: it takes a <code>SimpleMailMessage</code> apart.</p>
+
+<h2>The domain-centric test: two lines of plain Java</h2>
+<p>In the domain-centric version (<a href="06-dependency-inversion.html">Part 6</a>), the service needs its two ports: <code>OrderRepository</code> and <code>ConfirmationSender</code>. This <code>OrderRepository</code> has the same name as the Spring Data repository of the N-layered version, but it is another interface. Each port is an interface of the webshop's own, with one method. So the test writes its own stand-ins, without a library:</p>
+<pre><code>class OrderServiceTest {
+    <span class="cm">// ... EMAIL, the customer's address</span>
+
+    private final List&lt;Order&gt; sentConfirmations = new ArrayList&lt;&gt;();
+
+    private final OrderRepository orderRepository = <mark>order -&gt; order</mark>;
+    private final ConfirmationSender confirmationSender = <mark>sentConfirmations::add</mark>;
+    private final OrderService orderService =
+            <mark>new OrderService(orderRepository, confirmationSender)</mark>;</code></pre>
+<ul>
+  <li><code>order -&gt; order</code>: the stand-in for the repository. It is a function that gives back the order that it gets. Java calls such a function a lambda expression. In TypeScript: <code>order =&gt; order</code>. Java accepts a function here because the interface has exactly one method.</li>
+  <li><code>sentConfirmations::add</code>: the stand-in for the sender. It is Java's short form for the function <code>order -&gt; sentConfirmations.add(order)</code>, and it stands in for the port's one method, <code>sendConfirmation</code>. So every order that the service confirms lands in the list <code>sentConfirmations</code>.</li>
+  <li><code>new OrderService(…)</code>: the test builds the service itself, with a plain <code>new</code>. No framework takes part.</li>
+</ul>
+<p>Such a hand-written stand-in is called an <strong>in-memory fake</strong>, or a fake for short. It is a small implementation of the port, made of a list or a short function. No database and no mail server stand behind it.</p>
+<p>The test of the confirmation is now two lines:</p>
+<pre><code>@Test
+void theCustomerGetsAConfirmation() {
+    Order order = orderService.placeOrder(EMAIL, new BigDecimal("200.00"));
+
+    <mark>assertThat(sentConfirmations).containsExactly(order)</mark>;
+}</code></pre>
+<p>The marked line says, in the words of the business: this order got a confirmation.</p>
+<p>The two tests of the 10% rule are the same in both versions. One test calls <code>placeOrder</code> with 100.00 and expects a total of 90.00. The other calls it with 99.99 and expects a total of 99.99.</p>
+<figure class="diagram">
+<svg viewBox="0 0 640 196" role="img" aria-labelledby="d9-title">
+  <title id="d9-title">The same service and port, twice. In the app, OrderService uses the port ConfirmationSender, and EmailConfirmationSender implements it and sends a real email. In a test, the same OrderService uses the same port, and the function sentConfirmations::add takes the adapter's place.</title>
+  <defs>
+    <marker id="d9-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" class="dg-arrow" />
+    </marker>
+  </defs>
+  <text x="10" y="16" class="dg-muted">In the app</text>
+  <rect x="10" y="26" width="130" height="50" rx="4" class="dg-core" />
+  <text x="75" y="48" text-anchor="middle" class="dg-label">OrderService</text>
+  <text x="75" y="66" text-anchor="middle" class="dg-muted">the rules</text>
+  <path d="M 140 51 L 198 51" class="dg-line" marker-end="url(#d9-arrow)" />
+  <text x="169" y="43" text-anchor="middle" class="dg-muted">uses</text>
+  <rect x="200" y="26" width="150" height="50" rx="4" class="dg-core" />
+  <text x="275" y="48" text-anchor="middle" class="dg-label">ConfirmationSender</text>
+  <text x="275" y="66" text-anchor="middle" class="dg-muted">the port</text>
+  <path d="M 428 51 L 352 51" class="dg-line" marker-end="url(#d9-arrow)" />
+  <text x="390" y="43" text-anchor="middle" class="dg-muted">implements</text>
+  <rect x="430" y="26" width="200" height="50" rx="4" class="dg-box" />
+  <text x="530" y="48" text-anchor="middle" class="dg-label">EmailConfirmationSender</text>
+  <text x="530" y="66" text-anchor="middle" class="dg-muted">sends a real email</text>
+
+  <text x="10" y="120" class="dg-muted">In a test</text>
+  <rect x="10" y="130" width="130" height="50" rx="4" class="dg-core" />
+  <text x="75" y="152" text-anchor="middle" class="dg-label">OrderService</text>
+  <text x="75" y="170" text-anchor="middle" class="dg-muted">the same class</text>
+  <path d="M 140 155 L 198 155" class="dg-line" marker-end="url(#d9-arrow)" />
+  <text x="169" y="147" text-anchor="middle" class="dg-muted">uses</text>
+  <rect x="200" y="130" width="150" height="50" rx="4" class="dg-core" />
+  <text x="275" y="152" text-anchor="middle" class="dg-label">ConfirmationSender</text>
+  <text x="275" y="170" text-anchor="middle" class="dg-muted">the same port</text>
+  <path d="M 428 155 L 352 155" class="dg-line" marker-end="url(#d9-arrow)" />
+  <text x="390" y="147" text-anchor="middle" class="dg-muted">implements</text>
+  <rect x="430" y="130" width="200" height="50" rx="4" class="dg-box" />
+  <text x="530" y="152" text-anchor="middle" class="dg-label">sentConfirmations::add</text>
+  <text x="530" y="170" text-anchor="middle" class="dg-muted">a fake: it fills a list</text>
+</svg>
+<figcaption>The picture shows the same service, OrderService, and the same port, ConfirmationSender, twice. In the app, EmailConfirmationSender implements the port and sends a real email. In a test, the function sentConfirmations::add takes the place of EmailConfirmationSender: every order that the service confirms lands in the list sentConfirmations.</figcaption>
+</figure>
+
+<h2>What each test must know</h2>
+<div class="table-scroll">
+<table>
+  <tr><th></th><th>The N-layered test</th><th>The domain-centric test</th></tr>
+  <tr><td>Its libraries</td><td>JUnit, AssertJ, Mockito</td><td>JUnit, AssertJ</td></tr>
+  <tr><td>The framework's types it names</td><td>Spring Data's repository, <code>JavaMailSender</code>, <code>SimpleMailMessage</code></td><td>None</td></tr>
+  <tr><td>How it checks the confirmation</td><td>It asks the mock which call it got, and takes the email apart</td><td>It looks at what is in the list</td></tr>
+</table>
+</div>
+<p>What exactly is the gain? With Mockito, the N-layered test runs without a database too. So the gain is not speed. The gain is what the test must know.</p>
+<p>The N-layered test knows how the service sends mail. Say the shop changes its way of sending mail, for example to the web API of a mail service. Then this test must be written again, though the rule "the customer gets a confirmation" did not change.</p>
+<p>Martin Fowler names the risk. He calls tests that check the calls on a mock mockist tests, and writes that they are "more coupled to the implementation of a method".</p>
+<p>The domain-centric test knows only <code>OrderService</code>, <code>Order</code> and the two ports, <code>OrderRepository</code> and <code>ConfirmationSender</code>. If the shop changes its way of sending mail, the change happens inside the adapter <code>EmailConfirmationSender</code>. So the domain-centric test stays as it is.</p>
+
+<h2>Where the check on the email went</h2>
+<p>The N-layered test checked that the email goes to the customer's address. That check does not disappear. It belongs in a small test of the adapter <code>EmailConfirmationSender</code>. Such a test still uses a mocking library, to catch the email.</p>
+<p>So the work is divided. The tests of the business logic use fakes, and know no technology. Each adapter gets a test of its own, which knows that adapter's technology and nothing else.</p>
+<p>The adapter for the database, <code>JpaOrderRepository</code>, needs a test of its own too: one that runs against a real database.</p>
+
+<h2>A hole in the example's tests: nobody checks the save</h2>
+<p>The fake repository, <code>order -&gt; order</code>, only gives back the order that it gets. So if <code>OrderService</code> forgot to call <code>save</code>, the three tests of the service in the domain-centric version would still pass. These are the two tests of the 10% rule and the test of the confirmation. None of them looks at what was saved.</p>
+<p>One way to close the hole is a fake that keeps the saved orders in a list. Its lambda expression gets a body between braces, with two statements: add the order to the list, then give the order back. <a href="https://docs.oracle.com/javase/tutorial/java/javaOO/lambdaexpressions.html">Oracle's tutorial on lambda expressions</a> shows the form with braces. The fake:</p>
+<pre><code>private final List&lt;Order&gt; saved = new ArrayList&lt;&gt;();
+
+private final OrderRepository orderRepository = order -&gt; {
+    <mark>saved.add(order);</mark>
+    return order;
+};</code></pre>
+<p>A test can then check the list: <code>assertThat(saved).containsExactly(order)</code>. The price is one more list in the test class, and one more check.</p>
+
+<h2>With agents, tests matter more</h2>
+<p>Is automated testing still important when an agent writes the code? It is more important than before. An agent makes many changes in a short time. A test shows within seconds that one of them broke a rule, and it shows that to the agent too.</p>
+<p>Google's DORA report of 2025, a yearly study of software teams, has a sentence on this. "Without robust control systems, like strong automated testing, mature version control practices, and fast feedback loops, an increase in change volume leads to instability."</p>
+
+<h2>Traps</h2>
+<ul>
+  <li>If a team deletes the tests of the adapters because the tests of the service pass, nobody checks that the email goes to the customer's address. Fakes prove the business logic, and not the adapters.</li>
+  <li>If a fake grows rules of its own, such as a fake repository that filters and sorts, the fake needs tests itself. A fake stays as small as its port.</li>
+  <li>If a test checks how the code did its work, such as which calls it made and in which order, every clean-up of the code breaks the test. Where it can, a test checks the result.</li>
+</ul>
+
+<dl class="terms">
+  <dt>Test double</dt>
+  <dd>Any object that stands in for a real one in a test. Mocks and fakes are two kinds.</dd>
+  <dt>Mock</dt>
+  <dd>A stand-in that a mocking library builds from a type. The test tells it what to return, and afterwards checks which calls it got.</dd>
+  <dt>In-memory fake</dt>
+  <dd>An adapter backed by a list or a small function, so the tests of the business logic run without a database or a mail server.
+    <span class="avoid">Also called: fake (a kind of test double).</span></dd>
+</dl>
+
+
+
+<details>
+  <summary>FAQ (3 questions)</summary>
+  <p><strong>Is the list behind <code>sentConfirmations::add</code> a fake or a spy?</strong> By the book, it is a spy: a stand-in that also records how it was called. The names come from Gerard Meszaros, and Martin Fowler passes them on. Fowler's example is "an email service that records how many messages it was sent". In daily talk, many developers call every hand-written stand-in a fake.</p>
+  <p><strong>Can Mockito mock the two ports as well?</strong> Yes: the N-layered test mocks two interfaces with <code>@Mock</code>, and a port is an interface too. For a port with one method, a function is shorter, and the test reads in the words of the business. For a port with many methods, a team chooses: a mock, or a fake class of its own.</p>
+  <p><strong>Do the later levels test this way?</strong> Yes. Level 4 tests the use cases of Ticket Drop, such as the sale of a ticket, with in-memory fakes.</p>
+</details>
+
+<h2>Check yourself</h2>
+<div id="quiz"></div>
+<p>Primary source: <a href="https://martinfowler.com/articles/mocksArentStubs.html">Martin Fowler, Mocks Aren't Stubs</a>. It is long: its first example, with an order and a warehouse, is enough.</p>
+
+<hr>
+<footer class="lesson-footer">
+  <p>Previous: <a href="07-one-family.html">One family, Hexagonal, Onion and Clean Architecture</a>. Next: <a href="09-the-choice.html">The choice, what a domain-centric architecture buys and when layers are enough</a>. <a href="index.html">All parts of level 0</a>.</p>
+</footer>
+</main>
+<script src="../assets/quiz.js"></script>
+<script>
+renderQuiz('quiz', [
+  {
+    q: 'Why does the domain-centric test need no mocking library?',
+    options: [
+      'Spring builds the stand-ins for the test',
+      'The webshop\'s own ports have one method',
+      'It runs against a real database instead',
+    ],
+    correct: 1,
+    explain: 'Each port has one method and belongs to the webshop. So a one-line function can stand in for it. The N-layered test must stand in for types of Spring with many methods, and a library is the practical way to do that. No Spring and no database take part in the domain-centric test.',
+  },
+  {
+    q: 'In the domain-centric version, where is the check that the email goes to the customer\'s address?',
+    options: [
+      'In a test of the adapter',
+      'In the test of the service',
+      'Nowhere: the fake replaced that check',
+    ],
+    correct: 0,
+    explain: 'The check moved to a small test of EmailConfirmationSender. The test of the service only checks that the order got a confirmation. Fakes prove the business logic, and not the adapters.',
+  },
+  {
+    q: 'The fake repository gives back each order that it gets. The service forgets to call save. What do the three tests of the example say?',
+    options: [
+      'They fail: the fake notices the gap',
+      'They fail: the order has no number',
+      'They pass: no test checks the save',
+    ],
+    correct: 2,
+    explain: 'The fake keeps nothing, and no test asks what was saved. And no test looks at the number that a real database gives an order. To close the hole, a fake puts each saved order in a list, and a test looks in the list.',
+  },
+  {
+    q: 'Both tests of the webshop run without a database. What does the domain-centric test gain over the N-layered test?',
+    options: [
+      'It knows less: no types of the framework',
+      'It runs much faster, because it skips Mockito',
+      'It proves more: it sends a real email',
+    ],
+    correct: 0,
+    explain: 'The gain is not speed: with Mockito, the N-layered test runs without a database too. The gain is what the test must know. The domain-centric test names only the webshop\'s own types, so it stays as it is when the shop changes its way of sending mail. It does not look at the email at all: a small test of the adapter does that.',
+  },
+  {
+    q: 'A test checks which calls the code made, and in which order. Then the team tidies the code, without changing what the code does. What can happen to the test?',
+    options: [
+      'It passes: the behaviour is the same',
+      'It breaks, though no rule has changed',
+      'It finds bugs that the tidying added',
+    ],
+    correct: 1,
+    explain: 'The test is tied to how the code did its work, and not to the result. So a clean-up that changes the calls or their order breaks the test, though the code still does the same. Fowler names this risk for tests that check the calls on a mock: they are "more coupled to the implementation of a method". Where it can, a test checks the result.',
+  },
+  {
+    q: 'A fake repository gets code that filters and sorts orders, as the real database does. What is the problem?',
+    options: [
+      'Nothing: the fake now acts like the database',
+      'The tests now prove the real database too',
+      'The fake now needs tests of its own',
+    ],
+    correct: 2,
+    explain: 'A fake with rules of its own can be wrong itself, so it needs tests. And however much it acts like the database, it proves nothing about the real one: fakes prove the business logic, and not the adapters. That is why a fake stays as small as its port: a list or a short function.',
+  },
+  {
+    q: 'An agent writes most of the code of a team. What happens to the value of the team\'s automated tests?',
+    options: [
+      'It shrinks: an agent rarely makes a mistake',
+      'It grows: more changes can break more rules',
+      'It stays: tests check code, not its author',
+    ],
+    correct: 1,
+    explain: 'An agent makes many changes in a short time. A test shows within seconds that one of them broke a rule, and it shows that to the agent too. The DORA report of 2025 says that without strong automated testing, an increase in change volume leads to instability. So tests matter more than before, not less and not the same.',
+  },
+  {
+    q: 'What is the difference between a mock and an in-memory fake, as this part uses the words?',
+    options: [
+      'A library builds a mock; a fake is hand-written',
+      'A mock needs a database; a fake needs none',
+      'A mock is for services; a fake for adapters',
+    ],
+    correct: 0,
+    explain: 'A mock is a stand-in that a mocking library, such as Mockito, builds from a type: the test tells it what to return, and afterwards asks which calls it got. An in-memory fake is a small implementation of the port that the team writes itself: a list or a short function. Neither needs a database. On this page, the fakes stand in for the ports in the tests of the service, and a mock fits the test of the mail adapter. But that is no rule: Mockito can mock a port too.',
+  },
+  {
+    q: 'Which kind of test fits the adapter JpaOrderRepository?',
+    options: [
+      'A test with an in-memory fake',
+      'None: Spring Data writes the code',
+      'A test against a real database',
+    ],
+    correct: 2,
+    explain: 'A fake stands in for the adapter, so a test with a fake does not run the adapter at all. The adapter has work of its own: it turns an Order into an OrderJpaEntity and back, and it stores the entity through Spring Data. Only a test against a real database shows that this works.',
+  },
+]);
+</script>
+</body>
+</html>

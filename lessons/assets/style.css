@@ -1,0 +1,225 @@
+/* Shared stylesheet of the lessons. */
+
+:root {
+  --bg: #fffef9;
+  --ink: #1a1a18;
+  --muted: #6b6b64;
+  --accent: #8a3324;
+  --rule: #d8d5c8;
+  --card: #f6f4ea;
+  --good: #2e6b3a;
+  --bad: #a23b2e;
+  --mono-bg: #f0eee4;
+  --hl-bg: #f3dcc0;
+  --solution-bg: #e3edd6;
+  --private-bg: #e4e6f1;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #171613;
+    --ink: #e8e6dc;
+    --muted: #9a988c;
+    --accent: #e0876f;
+    --rule: #3a382f;
+    --card: #211f1a;
+    --good: #7fc48d;
+    --bad: #e09084;
+    --mono-bg: #26241d;
+    --hl-bg: #4d3524;
+    --solution-bg: #26331f;
+    --private-bg: #25283a;
+  }
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: Palatino, "Palatino Linotype", Georgia, serif;
+  font-size: 1.06rem;
+  line-height: 1.55;
+}
+
+main {
+  max-width: 46rem;
+  margin: 0 auto;
+  padding: 2.5rem 1.5rem 5rem;
+}
+
+header.lesson-header {
+  border-bottom: 1px solid var(--rule);
+  margin-bottom: 2rem;
+  padding-bottom: 1rem;
+}
+
+.kicker {
+  font-family: "Gill Sans", "Helvetica Neue", Arial, sans-serif;
+  font-size: 0.78rem;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--muted);
+  margin: 0 0 0.4rem;
+}
+
+h1 { font-size: 1.9rem; line-height: 1.2; margin: 0 0 0.5rem; font-weight: 600; }
+h2 { font-size: 1.35rem; margin: 2.2rem 0 0.6rem; font-weight: 600; }
+h3 { font-size: 1.08rem; margin: 1.6rem 0 0.4rem; font-weight: 600; }
+
+p, li { max-width: 42rem; }
+li > p { margin: 0.35rem 0; }
+li > p:first-child { margin-top: 0; }
+a { color: var(--accent); text-decoration-thickness: 1px; text-underline-offset: 2px; }
+a:hover { text-decoration-thickness: 2px; }
+
+code, pre {
+  font-family: "SF Mono", Menlo, Consolas, monospace;
+  font-size: 0.85em;
+  background: var(--mono-bg);
+  border-radius: 3px;
+}
+code { padding: 0.1em 0.35em; }
+pre { padding: 0.9rem 1rem; overflow-x: auto; line-height: 1.45; }
+pre code { background: none; padding: 0; }
+/* In code: <mark> picks out the lines that matter, .cm dims comments and the "// ..." gaps */
+pre mark { background: var(--hl-bg); color: inherit; border-radius: 2px; padding: 0 0.1em; }
+pre .cm { color: var(--muted); }
+
+blockquote {
+  margin: 1rem 0;
+  padding: 0.2rem 0 0.2rem 1rem;
+  border-left: 3px solid var(--accent);
+  color: var(--muted);
+  font-style: italic;
+}
+blockquote .attrib { display: block; font-style: normal; font-size: 0.85rem; margin-top: 0.3rem; }
+
+.callout {
+  background: var(--card);
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+  padding: 0.9rem 1.1rem;
+  margin: 1.2rem 0;
+}
+.callout .label {
+  font-family: "Gill Sans", "Helvetica Neue", Arial, sans-serif;
+  font-size: 0.72rem;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--accent);
+  display: block;
+  margin-bottom: 0.3rem;
+}
+
+table {
+  border-collapse: collapse;
+  width: 100%;
+  margin: 1.2rem 0;
+  font-size: 0.92rem;
+}
+th, td {
+  text-align: left;
+  vertical-align: top;
+  padding: 0.45rem 0.7rem;
+  border-bottom: 1px solid var(--rule);
+}
+th {
+  font-family: "Gill Sans", "Helvetica Neue", Arial, sans-serif;
+  font-size: 0.75rem;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--muted);
+  font-weight: 600;
+}
+.table-scroll { overflow-x: auto; }
+
+details {
+  background: var(--card);
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+  padding: 0.7rem 1rem;
+  margin: 1rem 0;
+}
+details summary { cursor: pointer; font-weight: 600; }
+details[open] summary { margin-bottom: 0.5rem; }
+
+/* Passages that only some versions of a lesson show */
+.solution { background: var(--solution-bg); }
+.private { background: var(--private-bg); }
+span.solution, span.private {
+  padding: 0.05em 0.2em;
+  border-radius: 3px;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+.solution:not(span):not(.callout), .private:not(span):not(.callout) {
+  padding: 0.4rem 0.7rem;
+  border-radius: 4px;
+}
+.solution:not(span)::before, .private:not(span):not(.callout)::before {
+  font-family: "Gill Sans", "Helvetica Neue", Arial, sans-serif;
+  font-size: 0.72rem;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--muted);
+  display: block;
+}
+.solution:not(span)::before { content: "Solution"; }
+.private:not(span):not(.callout)::before { content: "Private"; }
+
+/* Key terms: one term, one-line rule */
+dl.terms { margin: 1rem 0 1.4rem; }
+dl.terms dt { font-weight: 600; margin-top: 0.7rem; }
+dl.terms dd { margin: 0.15rem 0 0; padding-left: 0.9rem; border-left: 2px solid var(--rule); max-width: 42rem; }
+dl.terms .avoid { display: block; font-size: 0.88rem; color: var(--muted); font-style: italic; }
+
+hr { border: none; border-top: 1px solid var(--rule); margin: 2.2rem 0; }
+
+footer.lesson-footer {
+  margin-top: 3rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--rule);
+  font-size: 0.9rem;
+  color: var(--muted);
+}
+
+/* Quiz widget (rendered by assets/quiz.js) */
+.quiz-question {
+  background: var(--card);
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+  padding: 1rem 1.2rem;
+  margin: 1.1rem 0;
+}
+.quiz-question .q-text { font-weight: 600; margin: 0 0 0.7rem; }
+.quiz-options { display: flex; flex-direction: column; gap: 0.45rem; }
+.quiz-options button {
+  font: inherit;
+  font-size: 0.95rem;
+  text-align: left;
+  padding: 0.5rem 0.8rem;
+  border: 1px solid var(--rule);
+  border-radius: 5px;
+  background: var(--bg);
+  color: var(--ink);
+  cursor: pointer;
+}
+.quiz-options button:hover:not(:disabled) { border-color: var(--accent); }
+.quiz-options button:disabled { cursor: default; opacity: 0.75; }
+.quiz-options button.correct { border-color: var(--good); color: var(--good); font-weight: 600; opacity: 1; }
+.quiz-options button.incorrect { border-color: var(--bad); color: var(--bad); }
+.quiz-explain { margin: 0.7rem 0 0; font-size: 0.92rem; color: var(--muted); }
+.quiz-score { font-weight: 600; margin-top: 1.2rem; }
+
+@media print {
+  body { background: #fff; color: #000; font-size: 10.5pt; }
+  main { max-width: none; padding: 0; }
+  a { color: #000; }
+  .quiz-options button { border: 1px solid #999; background: #fff; color: #000; }
+  details { border: 1px solid #999; }
+  details:not([open]) summary ~ * { display: block; }
+  .no-print { display: none; }
+  pre mark { background: none; font-weight: 700; text-decoration: underline; }
+}

@@ -1,0 +1,59 @@
+/* Inline SVG diagrams shared by the lessons. Colours come from style.css variables so dark mode and print follow. */
+
+figure.diagram {
+  margin: 1.4rem 0;
+  padding: 0.6rem 0.4rem 0.2rem;
+  max-width: 42rem;
+}
+figure.diagram svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  font-family: "Gill Sans", "Helvetica Neue", Arial, sans-serif;
+  font-size: 13px;
+  color: var(--ink);
+}
+figure.diagram figcaption {
+  font-size: 0.88rem;
+  color: var(--muted);
+  margin-top: 0.5rem;
+  line-height: 1.4;
+}
+
+/* Shapes */
+.dg-box { fill: var(--card); stroke: var(--ink); stroke-width: 1.2; }
+.dg-core { fill: var(--bg); stroke: var(--accent); stroke-width: 2; }
+.dg-soft { fill: var(--mono-bg); stroke: var(--rule); stroke-width: 1; }
+.dg-ring { fill: none; stroke: var(--ink); stroke-width: 1.2; }
+.dg-line { fill: none; stroke: var(--ink); stroke-width: 1.4; }
+.dg-line-accent { fill: none; stroke: var(--accent); stroke-width: 1.8; }
+.dg-dashed { stroke-dasharray: 5 4; }
+.dg-arrow { fill: var(--ink); }
+.dg-arrow-accent { fill: var(--accent); }
+.dg-line-bad { fill: none; stroke: var(--bad); stroke-width: 1.6; }
+.dg-arrow-bad { fill: var(--bad); }
+.dg-box-bad { fill: var(--card); stroke: var(--bad); stroke-width: 1.6; stroke-dasharray: 5 4; }
+.dg-lifeline { fill: none; stroke: var(--rule); stroke-width: 1.4; stroke-dasharray: 4 4; }
+
+/* Text */
+.dg-text { fill: var(--ink); }
+.dg-label { fill: var(--ink); font-weight: 600; }
+.dg-muted { fill: var(--muted); font-size: 11px; }
+.dg-accent { fill: var(--accent); font-weight: 600; }
+.dg-good { fill: var(--good); font-weight: 600; }
+.dg-bad { fill: var(--bad); font-weight: 600; }
+.dg-mono { font-family: "SF Mono", Menlo, Consolas, monospace; font-size: 11px; fill: var(--ink); }
+
+@media print {
+  .dg-box, .dg-soft { fill: #fff; stroke: #000; }
+  .dg-core { fill: #fff; stroke: #000; }
+  .dg-ring, .dg-line { stroke: #000; }
+  .dg-line-accent { stroke: #000; }
+  .dg-text, .dg-label, .dg-mono, .dg-accent { fill: #000; }
+  .dg-muted { fill: #444; }
+  .dg-arrow, .dg-arrow-accent, .dg-arrow-bad { fill: #000; }
+  .dg-line-bad, .dg-box-bad { stroke: #000; }
+  .dg-box-bad { fill: #fff; }
+  .dg-lifeline { stroke: #888; }
+  .dg-good, .dg-bad { fill: #000; }
+}

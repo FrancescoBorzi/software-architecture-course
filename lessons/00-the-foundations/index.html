@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The Foundations, level 0</title>
+<link rel="stylesheet" href="../assets/style.css">
+<link rel="stylesheet" href="../assets/diagrams.css">
+</head>
+<body>
+<main>
+<header class="lesson-header">
+  <p class="kicker">Level 0 &middot; 10 parts &middot; about 138 minutes</p>
+  <h1>The Foundations</h1>
+</header>
+<div class="callout">
+  <span class="label">In short</span>
+  <ul>
+    <li><strong>The problem:</strong> an app that works today will grow. More people use it, and more developers change it, for more years. A few decisions are then expensive to change: one app or many small apps, called services; which database; where the business rules live. And every shortcut in the code makes the next change a bit slower.</li>
+    <li><p><strong>The ideas:</strong> keep the code cheap to change. Repair a small mess before it spreads, and plan time for the clean-up.</p>
+      <p>Every fix for an app that gets slow has a price. So try the cheap fix first: a cache, for example, before the app is cut into many services. Measure the speed before the change and after it. And write down why you chose that fix.</p>
+      <p>And keep the business rules free of the framework and the database. The technical code, such as the controller and the database code, then depends on the rules: it imports them. The rules depend on nothing technical. That is called a domain-centric architecture: the rules of the business, the domain, sit in the centre.</p></li>
+    <li><strong>The price:</strong> clean-up takes time that no user sees. Business rules that are free of the framework and the database take more code: more files and more interfaces. And a request is harder to follow from start to end. For a small app with few rules, the plain N-layered architecture is the better choice. It has three layers: a controller, a service class with the rules, and a repository.</li>
+  </ul>
+</div>
+
+
+
+<h2 id="contents">The ten parts</h2>
+<p>Level 0 has no steps of its own, so the last column of the table shows a dash for every part. Its ten parts are what the levels after it build on.</p>
+<p>Each part can be read on its own, in its own sitting. Every part ends with a short quiz: answer from memory, and each question locks after your first click.</p>
+<p>Parts 1 to 4 are about software architecture in general: what it is, what makes code expensive to change, and how to choose. Parts 5 to 9 take one architecture decision in depth: where the business rules live. Part 10 describes Ticket Drop, the app of all the levels, in brief.</p>
+<div class="parts">
+<table>
+  <tr><th></th><th>Part</th><th>Minutes</th><th>You need it for</th></tr>
+  <tr><td>1</td><td><a href="01-software-architecture.html">Software architecture, the decisions that are expensive to change</a></td><td>8</td><td>-</td></tr>
+  <tr><td>2</td><td><a href="02-technical-debt.html">Technical debt, borrowed speed and its interest</a></td><td>16</td><td>-</td></tr>
+  <tr><td>3</td><td><a href="03-with-ai-agents.html">With AI agents, clean code and pattern names matter more</a></td><td>7</td><td>-</td></tr>
+  <tr><td>4</td><td><a href="04-trade-offs.html">Trade-offs, every fix has a price, and when to stop</a></td><td>13</td><td>-</td></tr>
+  <tr><td>5</td><td><a href="05-n-layered-architecture.html">N-layered architecture, three layers and what the rules depend on</a></td><td>17</td><td>-</td></tr>
+  <tr><td>6</td><td><a href="06-dependency-inversion.html">Dependency inversion, turn one arrow around</a></td><td>23</td><td>-</td></tr>
+  <tr><td>7</td><td><a href="07-one-family.html">One family, Hexagonal, Onion and Clean Architecture</a></td><td>13</td><td>-</td></tr>
+  <tr><td>8</td><td><a href="08-testing-the-business-logic.html">Testing the business logic, a mock against a fake</a></td><td>19</td><td>-</td></tr>
+  <tr><td>9</td><td><a href="09-the-choice.html">The choice, what a domain-centric architecture buys and when layers are enough</a></td><td>17</td><td>-</td></tr>
+  <tr><td>10</td><td><a href="10-ticket-drop-in-brief.html">Ticket Drop in brief</a></td><td>5</td><td>-</td></tr>
+</table>
+<ul>
+
+</ul>
+</div>
+
+<hr>
+<footer class="lesson-footer">
+  <p><a href="../index.html">All levels</a>.</p>
+</footer>
+</main>
+</body>
+</html>

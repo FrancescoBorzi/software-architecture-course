@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Software architecture, the decisions that are expensive to change: The Foundations, level 0</title>
+<link rel="stylesheet" href="../assets/style.css">
+<link rel="stylesheet" href="../assets/diagrams.css">
+</head>
+<body>
+<main>
+<header class="lesson-header">
+  <p class="kicker">Level 0, The Foundations &middot; part 1 of 10 &middot; about 8 minutes</p>
+  <h1>Software architecture, the decisions that are expensive to change</h1>
+</header>
+
+
+<h2>The problem: which decisions deserve the care</h2>
+<p>A team makes hundreds of decisions while it builds an app. It decides what a variable is called, and in which folder a file goes. It also decides which database stores the orders, and whether the shop is one app or twenty small ones.</p>
+<p>Most of these decisions can be changed in an afternoon, such as a variable's name. A few cannot, such as the database. If a team changes one of those after a year, it often has to write a large part of the app again.</p>
+<p>A team has little time. So it must know which decisions deserve its care.</p>
+
+<h2>The idea: architecture is what is expensive to change</h2>
+<p><strong>Software architecture</strong> is the set of decisions that are expensive to change later. Four examples:</p>
+<ul>
+  <li>one app, or many services: small apps that each do one part of the work;</li>
+  <li>which database;</li>
+  <li>how the parts of the system talk to each other: with a direct call, or with a message that the other part picks up later;</li>
+  <li>where the business rules live. A business rule is a rule of the shop itself, such as "an order of 100 euro or more gets 10% off" (<a href="05-n-layered-architecture.html">Parts 5 to 9</a>).</li>
+</ul>
+<p>A variable's name is cheap to change. So it is not architecture.</p>
+<p>Martin Fowler's <a href="https://martinfowler.com/architecture/">guide to software architecture</a> quotes Ralph Johnson, who says it in his own words. Architecture is "the decisions you wish you could get right early in a project".</p>
+<p>The word "expensive" is the test. Before a decision, ask: what would it cost to change this in a year? If the answer is "an afternoon", decide fast and move on. If the answer is "months", the decision is architecture. Take time for it, and write down why (<a href="04-trade-offs.html">Part 4</a>).</p>
+
+<h2>An app grows in two directions</h2>
+<p>Say the app works today. Most likely it will grow, and in two directions. Each direction asks for a different quality: a different thing that the app must be good at.</p>
+<figure class="diagram">
+<svg viewBox="0 0 640 220" role="img" aria-labelledby="d1-title">
+  <title id="d1-title">An app with two arrows. The arrow to the right says more users, and leads to scalability: can it handle the load? The arrow up says more development, and leads to maintainability: how easily can we change it?</title>
+  <defs>
+    <marker id="d1-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" class="dg-arrow-accent" />
+    </marker>
+  </defs>
+  <rect x="60" y="140" width="120" height="60" rx="4" class="dg-core" />
+  <text x="120" y="175" text-anchor="middle" class="dg-label">The app</text>
+
+  <path d="M 180 170 L 330 170" class="dg-line-accent" marker-end="url(#d1-arrow)" />
+  <text x="255" y="160" text-anchor="middle" class="dg-label">more users</text>
+  <text x="345" y="166" class="dg-accent">Scalability</text>
+  <text x="345" y="184" class="dg-muted">can it handle the load?</text>
+
+  <path d="M 120 140 L 120 60" class="dg-line-accent" marker-end="url(#d1-arrow)" />
+  <text x="135" y="106" class="dg-label">more development</text>
+  <text x="135" y="124" class="dg-muted">more features, more code, more developers, more years</text>
+  <text x="135" y="40" class="dg-accent">Maintainability</text>
+  <text x="135" y="58" class="dg-muted">how easily can we change it?</text>
+</svg>
+<figcaption>An app grows in two directions. More users ask for <strong>scalability</strong>: can the app handle the load? More development means more features, more code, more developers and more years. It asks for <strong>maintainability</strong>: how easily can a team change the app?</figcaption>
+</figure>
+<p>Code is maintainable when it is easy to understand, to change, to fix and to extend.</p>
+<p>Look closely at the picture's question for maintainability: "how easily can we change it?". It is not "can we still change it?". With enough time and money, a team can change anything. What counts is the cost of the change.</p>
+<p>So for every problem, ask: which of the two arrows is it? A page that gets slow when many people open it is a question of scalability. A feature that takes weeks to add is a question of maintainability.</p>
+
+<dl class="terms">
+  <dt>Software architecture</dt>
+  <dd>The decisions about a system that are expensive to change later: one app or many services, which database, how the parts talk, where the business rules live.</dd>
+  <dt>Scalability</dt>
+  <dd>How well an app handles more load: more people who use it at the same time.</dd>
+  <dt>Maintainability</dt>
+  <dd>How easy the code is to understand, to change, to fix and to extend.</dd>
+</dl>
+
+
+
+<details>
+  <summary>FAQ (1 question)</summary>
+  <p><strong>Is scalability not also about teams?</strong> People do say "scaling the team". But when more developers work on the code, the question is whether the code stays easy to change. That quality is called maintainability. In the picture of the two directions, the arrow "more development" leads to maintainability.</p>
+</details>
+
+<h2>Check yourself</h2>
+<div id="quiz"></div>
+<p>Primary source: <a href="https://martinfowler.com/architecture/">Martin Fowler, Software Architecture Guide</a>. Read its opening, on what architecture is and why it matters.</p>
+
+<hr>
+<footer class="lesson-footer">
+  <p>Next: <a href="02-technical-debt.html">Technical debt, borrowed speed and its interest</a>. <a href="index.html">All parts of level 0</a>.</p>
+</footer>
+</main>
+<script src="../assets/quiz.js"></script>
+<script>
+renderQuiz('quiz', [
+  {
+    q: 'The code of a shop is so tangled that each new feature takes weeks. Its servers are almost idle. Which quality is missing?',
+    options: [
+      'Scalability: it cannot handle the load',
+      'Maintainability: it is expensive to change',
+      'Both: the two always go together',
+    ],
+    correct: 1,
+    explain: 'The servers are idle, so the load is no problem: scalability is fine. The cost of each change is the problem, and that quality is maintainability. An app can have one of the two without the other.',
+  },
+  {
+    q: 'Say a team must pick a database, and name a class that 200 files will use. An IDE can rename the class in all those files in a minute. Which decision is architecture?',
+    options: [
+      'The database: it is expensive to change',
+      'The class: 200 files depend on it',
+      'Both: each of them touches many files',
+    ],
+    correct: 0,
+    explain: 'Architecture is the set of decisions that are expensive to change later. The class name touches 200 files, but the change costs a minute, so it is no architecture. A change of database can mean that a large part of the app is written again. What counts is the cost of the change, not the number of files.',
+  },
+  {
+    q: 'A team must choose the folder for a new file. To move the file later would take a few minutes. By the test of this part, what should the team do?',
+    options: [
+      'Take time, and write down why',
+      'Ask the whole team to vote',
+      'Decide fast, and then move on',
+    ],
+    correct: 2,
+    explain: 'The test is what it would cost to change the decision later. A few minutes is cheap, so this decision is no architecture: decide fast and move on. Time and a written reason are for the few decisions that would take months to change. A team has little time, so it keeps its care for those, and a vote of the whole team costs time too.',
+  },
+  {
+    q: 'A team lead says: "Our code is maintainable, because we can still change every part of it." What does that test miss?',
+    options: [
+      'What each of those changes costs',
+      'How many users the app handles',
+      'How old the code already is',
+    ],
+    correct: 0,
+    explain: 'With enough time and money, a team can change anything. So "can we still change it?" is the wrong test: what counts is the cost of the change. The number of users is a question of scalability. And age alone does not say what a change costs.',
+  },
+  {
+    q: 'A company doubles its number of developers. The number of people who use its app stays the same. Which quality comes under pressure?',
+    options: [
+      'Scalability: the team has to scale',
+      'Maintainability: more people change the code',
+      'Neither: the load stays the same',
+    ],
+    correct: 1,
+    explain: 'More developers is growth in the direction "more development", and that asks for maintainability: does the code stay easy to change? People do say "scaling the team", but scalability is about load: more people who use the app at the same time. The load did not change here, and still the code comes under pressure.',
+  },
+]);
+</script>
+</body>
+</html>

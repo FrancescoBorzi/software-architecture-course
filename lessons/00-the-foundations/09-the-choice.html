@@ -1,0 +1,250 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The choice, what a domain-centric architecture buys and when layers are enough: The Foundations, level 0</title>
+<link rel="stylesheet" href="../assets/style.css">
+<link rel="stylesheet" href="../assets/diagrams.css">
+</head>
+<body>
+<main>
+<header class="lesson-header">
+  <p class="kicker">Level 0, The Foundations &middot; part 9 of 10 &middot; about 17 minutes</p>
+  <h1>The choice, what a domain-centric architecture buys and when layers are enough</h1>
+</header>
+
+
+<h2>The problem: 11 files for one rule</h2>
+<p>The webshop has one business rule: an order of 100 euro or more gets 10% off. Its N-layered version (<a href="05-n-layered-architecture.html">Part 5</a>) has 6 Java files: <code>OrderController</code>, <code>PlaceOrderRequest</code>, <code>OrderService</code>, <code>OrderRepository</code>, <code>Order</code> and <code>ShopApplication</code>, the class that starts the webshop.</p>
+<p>Its domain-centric version (<a href="06-dependency-inversion.html">Part 6</a>) has 11 Java files. In the domain-centric version, the business logic owns its interfaces and imports nothing technical.</p>
+<p>The domain-centric version has five more files: the port <code>ConfirmationSender</code>, the adapters <code>JpaOrderRepository</code> and <code>EmailConfirmationSender</code>, the JPA class <code>OrderJpaEntity</code> and the Spring Data interface <code>SpringDataOrderRepository</code>. Tests are not counted.</p>
+<p>Are 11 files worth it, for one rule? For this webshop, they are not. In real life, a shop with one rule would stay N-layered.</p>
+<p>So when does a domain-centric architecture pay off? It is a trade-off like any other (<a href="04-trade-offs.html">Part 4</a>): it buys something, and it costs something.</p>
+
+<h2>What a domain-centric architecture buys</h2>
+<ul>
+  <li><p><strong>Business logic that is easy to test.</strong> The tests of <code>OrderService</code> need no Spring and no mocking library (<a href="08-testing-the-business-logic.html">Part 8</a>).</p></li>
+  <li><p><strong>Independence from the technology.</strong> If the shop takes another mail provider, a developer writes one class again: <code>EmailConfirmationSender</code>. If it takes another database, the developer writes the database adapter again: <code>JpaOrderRepository</code> and the two classes that it uses.</p>
+    <p>If it takes another framework, a developer writes the outside again: the controller and the adapters. The business logic stays as it is.</p></li>
+  <li><p><strong>Code that is more modular.</strong> The business logic holds no technical code. So it reads as what the shop does: place an order, apply the discount, send a confirmation.</p>
+    <p>And each port, such as the plain Java interface <code>OrderRepository</code> of Part 6, works like a contract. One team can build the business logic, and another team can build the adapter for the database, <code>JpaOrderRepository</code>. This works as long as both teams keep to the interface <code>OrderRepository</code>.</p></li>
+  <li><p><strong>A good fit with domain-driven design.</strong> <strong>Domain-driven design</strong>, DDD for short, is a way of working that builds the software around a model of the business: the domain model. The name comes from a book of 2003 by Eric Evans.</p>
+    <p>A domain model needs a place in the code that is free of database code and framework code. A domain-centric architecture gives it that place: the centre. A team can use DDD without a domain-centric architecture, or the other way around. But the two are often seen together.</p></li>
+</ul>
+
+<h2>What a domain-centric architecture costs</h2>
+<ul>
+  <li><strong>More code.</strong> The team writes interfaces and adapters. It writes a second class for each table, such as <code>OrderJpaEntity</code> beside <code>Order</code>. And it writes code that turns one class into the other, such as the body of <code>save</code> in <code>JpaOrderRepository</code>.</li>
+  <li><strong>More indirection.</strong> A request is harder to follow from start to end: to see what <code>save</code> does, a reader jumps from the port <code>OrderRepository</code> to its adapter <code>JpaOrderRepository</code>. Debugging takes longer, and a new colleague needs more time to find the way.</li>
+  <li><strong>A slower start.</strong> Before the first feature works, the team must decide where the borders are and what the interfaces look like.</li>
+  <li><strong>It is easy to build too much.</strong> A team puts an interface in front of everything, "in case we ever replace it". Most of those replacements never happen, and the team pays for each interface every day.</li>
+</ul>
+<p>One replacement does happen every day: a test puts a fake in the place of the real mail server, or of the real database. In the webshop, the fakes implement the two ports, <code>ConfirmationSender</code> and <code>OrderRepository</code>, so both interfaces are worth their price.</p>
+<p>And what if an agent writes the extra files in seconds: is more code still a cost? Yes. Writing got cheap, and reading did not. Somebody still reviews and debugs every extra file.</p>
+
+<h2>When the N-layered architecture is the better choice</h2>
+<ul>
+  <li><strong>A simple CRUD app.</strong> <strong>CRUD</strong> stands for create, read, update, delete. A CRUD app only stores data and shows it. It has little business logic, so the centre would be almost empty. The team would pay all the costs above for nothing.</li>
+  <li><strong>A prototype or an MVP.</strong> An MVP, a minimum viable product, is the smallest version that can test an idea. A domain-centric architecture earns back its costs over years: in tests, in maintenance, in a change of technology. A project that lives for three months never earns them back.</li>
+  <li><strong>A small team that must deliver fast.</strong> For such a team, less code, and fewer interfaces and adapters to write, may be the better choice. This case is open to debate.</li>
+  <li><strong>A framework that already imposes a structure.</strong> Working against the framework costs more than it gains. The next section has the best-known case.</li>
+</ul>
+<p>An author of the domain-centric family (<a href="07-one-family.html">Part 7</a>) says the same. Jeffrey Palermo on his Onion Architecture: "This architecture is not appropriate for small websites. It is appropriate for long-lived business applications as well as applications with complex behavior."</p>
+
+<h2>Frameworks with active record</h2>
+<p>Some frameworks build on a pattern called <strong>active record</strong>. One class holds the data of a row of a table, and also saves itself, with a call such as <code>order.save()</code>. There is no separate repository. Martin Fowler's definition: "An object that wraps a row in a database table or view, encapsulates the database access, and adds domain logic on that data."</p>
+<p>Ruby on Rails works this way. Its guide says: "Active Record in Rails is an implementation of that pattern." Laravel's Eloquent works this way too. Its docs say that each database table has a corresponding "Model" that "is used to interact with that table". They add that models "allow you to insert, update, and delete records from the table as well".</p>
+<p>In such a framework, the model object is the database row. So if a team keeps its business logic free of the database, it works against the framework. That is why, for most apps on these frameworks, the framework's own structure is probably the better choice.</p>
+<p>Symfony with Doctrine is the other kind of framework: it does not build on active record. Doctrine's docs say that it "uses the Data Mapper pattern at the heart". In a data mapper, a separate layer moves the data between the objects and the database (<a href="https://martinfowler.com/eaaCatalog/dataMapper.html">Martin Fowler, Data Mapper</a>).</p>
+<p>In Doctrine, an entity is used "like any other normal PHP object" (Symfony's docs), and a separate object, the entity manager, saves it.</p>
+<p>Spring Boot with JPA is that kind of framework too: in Part 5, the repository saves the <code>Order</code>, and the <code>Order</code> does not save itself. So on such a framework, a team can probably build either architecture without working against the framework. Parts 5 and 6 show the same webshop both ways, on Spring Boot with JPA.</p>
+
+<h2>A rule of thumb</h2>
+<p>The richer the business logic is and the longer it must live, the more a domain-centric architecture pays off. So ask two questions. How much business logic is there? And for how long must it live?</p>
+<figure class="diagram">
+<svg viewBox="0 0 640 270" role="img" aria-labelledby="d10-title">
+  <title id="d10-title">A chart with two axes. To the right: how long the code must live, from months to many years. Up: how much business logic, from little to much. Bottom left, N-layered: a CRUD app, a prototype. Top right, domain-centric: many rules, many years. In between: start layered, and turn around one dependency at a time.</title>
+  <defs>
+    <marker id="d10-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" class="dg-arrow" />
+    </marker>
+  </defs>
+  <path d="M 80 220 L 620 220" class="dg-line" marker-end="url(#d10-arrow)" />
+  <path d="M 80 220 L 80 30" class="dg-line" marker-end="url(#d10-arrow)" />
+  <text x="90" y="20" class="dg-muted">how much business logic</text>
+  <text x="72" y="200" text-anchor="end" class="dg-muted">little</text>
+  <text x="72" y="64" text-anchor="end" class="dg-muted">much</text>
+  <text x="350" y="258" text-anchor="middle" class="dg-muted">how long the code must live</text>
+  <text x="150" y="238" text-anchor="middle" class="dg-muted">months</text>
+  <text x="540" y="238" text-anchor="middle" class="dg-muted">many years</text>
+
+  <rect x="96" y="140" width="210" height="62" rx="4" class="dg-box" />
+  <text x="201" y="166" text-anchor="middle" class="dg-label">N-layered</text>
+  <text x="201" y="186" text-anchor="middle" class="dg-muted">a CRUD app, a prototype</text>
+
+  <rect x="390" y="40" width="220" height="62" rx="4" class="dg-core" />
+  <text x="500" y="66" text-anchor="middle" class="dg-label">Domain-centric</text>
+  <text x="500" y="86" text-anchor="middle" class="dg-muted">many rules, many years</text>
+
+  <text x="462" y="150" text-anchor="middle" class="dg-muted">in between: start N-layered,</text>
+  <text x="462" y="166" text-anchor="middle" class="dg-muted">turn around one dependency at a time</text>
+</svg>
+<figcaption>This is a rule of thumb, and no law. An app with little business logic that lives for months is better off N-layered. An app with much business logic that must live for many years gains from a domain-centric architecture. In between, a team can start N-layered and turn around one dependency at a time.</figcaption>
+</figure>
+<p>Both questions are hard to answer in advance. But a team does not have to answer them on the first day.</p>
+<p>The choice is not all or nothing, as the middle of the picture shows. Say a team's N-layered app keeps growing. The team first turns around the dependency that hurts most, for example the one on the mail. The other dependencies stay as they are.</p>
+
+
+<h2>Traps</h2>
+<ul>
+  <li>If a team builds a CRUD app as a domain-centric one, its services only pass data from the controller to the repository. And on the way, the data is copied twice. It goes first from the request into the domain class, such as <code>Order</code> in the webshop. Then it goes into the JPA class, such as <code>OrderJpaEntity</code>.</li>
+  <li>If a team keeps an app N-layered while its rules grow for years, every new rule gets tied to the framework's types. In Part 5, those are the JPA entity and the Spring Data repository. The move to a domain-centric architecture gets more expensive every month: that is technical debt (<a href="02-technical-debt.html">Part 2</a>).</li>
+  <li>If a team builds repositories and plain models on top of an active record framework, it probably works against the framework in every feature. A plain model is a class that holds data and does not save itself, and the framework expects models that do.</li>
+</ul>
+
+<dl class="terms">
+  <dt>CRUD</dt>
+  <dd>Create, read, update, delete: an app, or a part of one, that only stores data and shows it.</dd>
+  <dt>Active record</dt>
+  <dd>A pattern in which one class holds the data of a table's row and also saves itself. Rails and Laravel's Eloquent build on it.</dd>
+  <dt>Domain-driven design (DDD)</dt>
+  <dd>A way of working that builds the software around a model of the business, the domain model (Eric Evans, 2003).</dd>
+</dl>
+
+
+
+<details>
+  <summary>FAQ (4 questions)</summary>
+  <p><strong>The rule sits in a service, and <code>Order</code> only holds data. Is that not an anemic domain model?</strong> Yes, and on purpose: the two versions of the webshop then differ in one thing only, the direction of the dependency. Martin Fowler calls a model anemic when "there is hardly any behavior on these objects, making them little more than bags of getters and setters".</p>
+  <p>In a design by DDD, the rule moves into the domain model. For example, <code>Order</code> gets a method that works out the total.</p>
+  <p><strong>My Laravel project has models that save themselves, and no ports. Is it wrong?</strong> No. Laravel's Eloquent is designed that way: it builds on active record. The price is that the business rules know the database. For an app with few rules, that is a fair price.</p>
+  <p>If the rules grow, the two questions of the rule of thumb come back: how much business logic is there, and for how long must it live?</p>
+  <p><strong>What else belongs to DDD?</strong> Two of its ideas come back at level 4. The first is a ubiquitous language: developers and the people of the business use the same words, and the code uses them too. The webshop says "place an order" and "send a confirmation". Its code says <code>placeOrder</code> and <code>sendConfirmation</code>.</p>
+  <p>The second is the bounded context: a large system is cut into parts, each with its own model and its own words.</p>
+  <p><strong>Which way does Ticket Drop go?</strong> It starts as neither N-layered nor domain-centric: every endpoint sits in one class, <code>ApiController</code>, together with its SQL (<a href="10-ticket-drop-in-brief.html">Part 10</a>). Both come back at level 4, and there you decide how far to go. It does not have to be one or the other: the domain-centric webshop keeps its three layers too, with one arrow turned around.</p>
+</details>
+
+<div class="callout">
+  <span class="label">Exam</span>
+  <p><strong>Architectural Analysis (Scalability &amp; Reusability).</strong> Sufficient: "Correctly identifies how specific patterns contribute to code reusability and system scalability." Good: "Evaluates the trade-off between architectural purity (patterns) and over-engineering/performance overhead."</p>
+  <p>For this part, the criterion asks for three things about a domain-centric architecture: what it buys, what it costs, and for which app it is too much.</p>
+  <p>To pass, every criterion needs Sufficient. Good is the level above Sufficient.</p>
+</div>
+
+<h2>Check yourself</h2>
+<div id="quiz"></div>
+<p>Primary source: <a href="https://reflectoring.io/spring-hexagonal/">Tom Hombergs, Hexagonal Architecture with Java and Spring</a>. Its section "Is it Worth the Effort?" answers with "it depends", and says on what.</p>
+
+<hr>
+<footer class="lesson-footer">
+  <p>Previous: <a href="08-testing-the-business-logic.html">Testing the business logic, a mock against a fake</a>. Next: <a href="10-ticket-drop-in-brief.html">Ticket Drop in brief</a>. <a href="index.html">All parts of level 0</a>.</p>
+</footer>
+</main>
+<script src="../assets/quiz.js"></script>
+<script>
+renderQuiz('quiz', [
+  {
+    q: 'For which project is the N-layered architecture probably the better choice?',
+    options: [
+      'A small app with many rules, for years',
+      'A large shop with rules that keep growing',
+      'An app that only stores and shows data',
+    ],
+    correct: 2,
+    explain: 'A CRUD app has little business logic, so the centre of a domain-centric design would be almost empty: its services would only pass data on, and the data would be copied twice on the way. The size of the app is not what counts. What counts is how much business logic there is, and for how long it must live.',
+  },
+  {
+    q: 'The webshop moves to another mail provider. What is written again in the domain-centric version?',
+    options: [
+      'One class: the adapter for the mail',
+      'Two classes: the service and its test',
+      'Three classes: controller, service and one adapter',
+    ],
+    correct: 0,
+    explain: 'Only EmailConfirmationSender knows how mail is sent. The service calls its port, ConfirmationSender, and the port does not change. So the service, its test and the controller stay as they are.',
+  },
+  {
+    q: 'Which interface is most clearly worth its price?',
+    options: [
+      'One for a change that may come',
+      'One that a test replaces every day',
+      'One in front of every single class',
+    ],
+    correct: 1,
+    explain: 'Most replacements that an interface is built for never happen. The one that happens every day is the test, which puts a fake in the place of the real thing. And an interface in front of every class is building too much: the team pays for each one every day.',
+  },
+  {
+    q: 'An agent writes the extra interfaces and adapters in seconds. Is more code still a cost?',
+    options: [
+      'No: the cost of code was typing',
+      'Yes: somebody still reads and debugs it',
+      'Only if the agent writes bad code',
+    ],
+    correct: 1,
+    explain: 'Writing got cheap, and reading did not. Somebody still reviews and debugs every extra file, also when the code in it is good. And with more files, a request is harder to follow from start to end.',
+  },
+  {
+    q: 'A team builds a prototype that must test an idea within three months. Why does a domain-centric architecture not pay off there?',
+    options: [
+      'It cannot be built in three months',
+      'Its tests would need a real database',
+      'It earns its costs back over years',
+    ],
+    correct: 2,
+    explain: 'A domain-centric architecture earns back its costs over years: in tests, in maintenance, in a change of technology. A project that lives for three months pays the costs and never earns them back. The costs are a slower start and more code, but the app can be built in that time. And its tests need no database: that is one of the things that this architecture buys.',
+  },
+  {
+    q: 'A team builds on a framework with active record, such as Laravel\'s Eloquent. It adds repositories and plain models on top, to keep its rules free of the database. What does this part expect the team to pay for that?',
+    options: [
+      'It works against the framework in every feature',
+      'Nothing: it now has the best of both',
+      'Its plain models can no longer be saved',
+    ],
+    correct: 0,
+    explain: 'In an active record framework, the model object is the database row, and it saves itself. A team that keeps its business logic free of the database there probably works against the framework in every feature. The plain models can still be saved, through the new repositories: that extra code is a part of the price. So for most apps on such a framework, the framework\'s own structure is probably the better choice.',
+  },
+  {
+    q: 'An N-layered app keeps growing, and so do its rules. Every change gets slower. What does this part suggest?',
+    options: [
+      'Rewrite the whole app as domain-centric now',
+      'Turn around one dependency at a time',
+      'Stay N-layered: that choice was made once',
+    ],
+    correct: 1,
+    explain: 'The choice is not all or nothing. A team can first turn around the dependency that hurts most, for example the one on the mail, and leave the others as they are. A full rewrite pays all the costs at once. And if the app stays N-layered while its rules grow, the move gets more expensive every month, because every new rule gets tied to the framework\'s types: that is technical debt.',
+  },
+  {
+    q: 'Can a team work by domain-driven design without a domain-centric architecture?',
+    options: [
+      'Yes, though the two are often combined',
+      'No: DDD is another name for it',
+      'No: DDD needs ports for every class',
+    ],
+    correct: 0,
+    explain: 'Domain-driven design is a way of working: it builds the software around a model of the business. A domain-centric architecture gives that model a place in the code that is free of database code and framework code. A team can use one without the other, but the two are often seen together. And DDD asks for no ports: ports belong to the architecture.',
+  },
+  {
+    q: 'Which of these is a cost of a domain-centric architecture?',
+    options: [
+      'The tests of the rules need a database',
+      'A request is harder to follow in code',
+      'The framework becomes harder to replace later on',
+    ],
+    correct: 1,
+    explain: 'More indirection is one of the costs: to see what save does, a reader jumps from the port to its adapter. So debugging takes longer, and a new colleague needs more time. The other two are the opposite of what the architecture buys: tests of the rules that need no database, and a framework that can be replaced by writing the outside again.',
+  },
+  {
+    q: 'Two teams build one app: one team the business logic, the other the adapter for the database. What lets them work side by side?',
+    options: [
+      'The port: both teams keep to it',
+      'The database: both teams share its tables',
+      'A shared class that both teams edit',
+    ],
+    correct: 0,
+    explain: 'Each port works like a contract. The team of the business logic calls the interface, and the team of the adapter implements it. As long as both keep to the interface, neither has to know the other\'s code. The tables are the adapter\'s business: the business logic does not know them. And with a class that both teams edit, every change of one team touches the other.',
+  },
+]);
+</script>
+</body>
+</html>

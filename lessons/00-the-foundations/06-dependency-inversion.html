@@ -1,0 +1,402 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dependency inversion, turn one arrow around: The Foundations, level 0</title>
+<link rel="stylesheet" href="../assets/style.css">
+<link rel="stylesheet" href="../assets/diagrams.css">
+</head>
+<body>
+<main>
+<header class="lesson-header">
+  <p class="kicker">Level 0, The Foundations &middot; part 6 of 10 &middot; about 23 minutes</p>
+  <h1>Dependency inversion, turn one arrow around</h1>
+</header>
+
+
+<h2>The problem: the rules depend on the technology</h2>
+<p>In the N-layered webshop of <a href="05-n-layered-architecture.html">Part 5</a>, the rule "an order of 100 euro or more gets 10% off" sits in <code>OrderService</code>. That class imports two types that need JPA: <code>Order</code>, a JPA entity, and <code>OrderRepository</code>, which extends an interface of Spring Data JPA. JPA is Java's standard for storing objects in tables. The class also imports Spring's mail library.</p>
+<p>So the rule, the most valuable code, cannot be compiled or tested without JPA and the mail library, the most technical code.</p>
+
+<h2>The idea: the business logic says what it needs</h2>
+<p>The goal is business logic that depends on nothing technical: no framework, and no database.</p>
+<p>The way there is <strong>dependency inversion</strong>. The business logic says what it needs from the outside world, as an interface of its own: "I need something that can save an order." A technical class implements that interface for one technology. So the technical class now depends on the business logic, and not the other way around.</p>
+<figure class="diagram">
+<svg viewBox="0 0 640 262" role="img" aria-labelledby="d5-title">
+  <title id="d5-title">Two stacks of three layers. Left, the classic N-layered design: presentation depends on business logic, which depends on infrastructure. Right, dependency inversion: presentation depends on business logic, and infrastructure depends on business logic too. One arrow turned around.</title>
+  <defs>
+    <marker id="d5-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" class="dg-arrow" />
+    </marker>
+    <marker id="d5-arrow-accent" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" class="dg-arrow-accent" />
+    </marker>
+  </defs>
+  <text x="40" y="16" class="dg-muted">Classic N-layered</text>
+  <rect x="40" y="26" width="180" height="50" rx="4" class="dg-box" />
+  <text x="130" y="56" text-anchor="middle" class="dg-label">Presentation</text>
+  <path d="M 130 76 L 130 108" class="dg-line" marker-end="url(#d5-arrow)" />
+  <rect x="40" y="110" width="180" height="50" rx="4" class="dg-box" />
+  <text x="130" y="140" text-anchor="middle" class="dg-label">Business logic</text>
+  <path d="M 130 160 L 130 192" class="dg-line" marker-end="url(#d5-arrow)" />
+  <text x="142" y="181" class="dg-muted">depends on</text>
+  <rect x="40" y="194" width="180" height="50" rx="4" class="dg-box" />
+  <text x="130" y="224" text-anchor="middle" class="dg-label">Infrastructure</text>
+
+  <text x="320" y="131" text-anchor="middle" class="dg-muted">one arrow</text>
+  <text x="320" y="147" text-anchor="middle" class="dg-muted">turns around</text>
+
+  <text x="420" y="16" class="dg-muted">Dependency inversion</text>
+  <rect x="420" y="26" width="180" height="50" rx="4" class="dg-box" />
+  <text x="510" y="56" text-anchor="middle" class="dg-label">Presentation</text>
+  <path d="M 510 76 L 510 108" class="dg-line" marker-end="url(#d5-arrow)" />
+  <rect x="420" y="110" width="180" height="50" rx="4" class="dg-core" />
+  <text x="510" y="140" text-anchor="middle" class="dg-label">Business logic</text>
+  <path d="M 510 194 L 510 162" class="dg-line-accent" marker-end="url(#d5-arrow-accent)" />
+  <text x="522" y="181" class="dg-accent">depends on</text>
+  <rect x="420" y="194" width="180" height="50" rx="4" class="dg-box" />
+  <text x="510" y="224" text-anchor="middle" class="dg-label">Infrastructure</text>
+</svg>
+<figcaption>On the left is the classic N-layered design: the business logic depends on the infrastructure. On the right are the same three layers with one arrow turned around: the infrastructure depends on the business logic. In both, the presentation depends on the business logic.</figcaption>
+</figure>
+<p>An architecture that is built this way is called a <strong>domain-centric architecture</strong>. The domain is the business that the software is about: here, a webshop. The business logic sits in the centre, and everything technical depends on it.</p>
+
+<h2>The same webshop, with the arrow turned around</h2>
+<p>The request stays the same: <code>POST /orders</code>, with an email address and an amount. The three steps stay the same too: apply the 10% rule, save the order, send a confirmation. First, the business logic gets two interfaces of its own:</p>
+<pre><code>public interface <mark>OrderRepository</mark> {
+    Order save(Order order);
+}
+
+public interface <mark>ConfirmationSender</mark> {
+    void sendConfirmation(Order order);
+}</code></pre>
+<ul>
+  <li><code>OrderRepository</code>: this interface says what the business logic needs from storage: "save this order". It says nothing about how the order is saved. The interface of Part 5 had the same name, but it extended <code>JpaRepository</code>, an interface of Spring's library Spring Data JPA. The new <code>OrderRepository</code> is plain Java.</li>
+  <li><code>ConfirmationSender</code>: says what the business logic needs after a sale: "send a confirmation for this order". Nothing in it says email.</li>
+</ul>
+<p>The service uses only these two interfaces:</p>
+<pre><code><mark>import com.example.shop.application.port.out.ConfirmationSender;
+import com.example.shop.application.port.out.OrderRepository;
+import com.example.shop.domain.Order;</mark>
+
+public class OrderService {
+    <span class="cm">// ... the constructor takes an OrderRepository and a ConfirmationSender</span>
+
+    public Order placeOrder(String customerEmail, BigDecimal amount) {
+        <span class="cm">// ... the same rule: 100 euro or more, 10% off</span>
+
+        Order order = orderRepository.save(new Order(customerEmail, total));
+
+        <mark>confirmationSender.sendConfirmation(order);</mark>
+
+        return order;
+    }
+}</code></pre>
+<ul>
+  <li>The three imports name only the webshop's own types. Besides them, the class uses only types of Java itself, such as <code>BigDecimal</code>. Nothing comes from Spring, JPA or the mail library, and even <code>@Service</code> is gone. So this class compiles with plain Java.</li>
+  <li><code>orderRepository.save(…)</code>: the same call as in Part 5, now on the plain interface.</li>
+  <li><code>confirmationSender.sendConfirmation(order)</code>: one line, where Part 5 had five lines of mail code.</li>
+</ul>
+<p>The class <code>Order</code> changed too. In Part 5 it was a JPA entity, with the annotation <code>@Entity</code>. Now it is a record, Java's short form for a class that only carries data. It has no JPA annotations:</p>
+<pre><code>public record Order(Long id, String customerEmail, BigDecimal total) {
+    <span class="cm">// ...</span>
+}</code></pre>
+<p>The <code>// ...</code> stands for a second constructor without the <code>id</code>: an order has no number until it is saved. The record sits in the package <code>domain</code>. The service and its ports sit in the package <code>application</code>.</p>
+<p>The JPA code and the mail code moved to the infrastructure. There, each of the two interfaces gets a class that implements it. This is the class for the database:</p>
+<pre><code><mark>import com.example.shop.application.port.out.OrderRepository;
+import com.example.shop.domain.Order;</mark>
+import org.springframework.stereotype.Component;
+
+@Component
+public class JpaOrderRepository <mark>implements OrderRepository</mark> {
+    <span class="cm">// ... the constructor takes a SpringDataOrderRepository</span>
+
+    @Override
+    public Order save(Order order) {
+        OrderJpaEntity saved = springDataRepository.save(
+                new OrderJpaEntity(order.customerEmail(), order.total()));
+
+        return new Order(saved.getId(), saved.getCustomerEmail(), saved.getTotal());
+    }
+}</code></pre>
+<ul>
+  <li><code>implements OrderRepository</code>: the class does the work that the business logic's interface asks for.</li>
+  <li>The first two imports come from the business logic: the interface <code>OrderRepository</code> and the record <code>Order</code>. So <code>JpaOrderRepository</code>, a class of the infrastructure, imports the business logic. This import is the arrow that turned around.</li>
+  <li><code>@Component</code>: tells Spring to make one object of this class, and to hand it to whoever asks for an <code>OrderRepository</code>.</li>
+  <li><p>The body of <code>save</code> takes three steps:</p>
+    <ol>
+      <li>It turns the <code>Order</code> into an <code>OrderJpaEntity</code>. <code>OrderJpaEntity</code> is the class that now carries the JPA annotations.</li>
+      <li>It stores the <code>OrderJpaEntity</code> through <code>SpringDataOrderRepository</code>. That is an interface of the infrastructure that extends <code>JpaRepository</code>, as Part 5's repository did. Spring Data provides the class that implements it.</li>
+      <li>It turns the saved entity back into an <code>Order</code>.</li>
+    </ol>
+    <p>So <code>JpaOrderRepository</code> sits between two sides: the business logic's interface <code>OrderRepository</code>, which works with <code>Order</code>, and Spring Data, which works with <code>OrderJpaEntity</code>.</p></li>
+</ul>
+<p>The mail code moved in the same way. A class <code>EmailConfirmationSender</code> implements <code>ConfirmationSender</code>, and holds the five lines that build and send the email.</p>
+<p>The controller stays as it was, except for the package names: its own package is now <code>adapter.in.web</code>. <code>OrderController</code> still imports <code>OrderService</code> and calls <code>placeOrder</code>.</p>
+<p>In the package names, <code>in</code> marks the side that calls the business logic, such as the controller. <code>out</code> marks the side that the business logic calls: the interfaces in <code>application.port.out</code>, and behind them the classes for the database and the mail. The next section says what the words port and adapter in these names mean.</p>
+
+<h2>Ports and adapters</h2>
+<p>The two interfaces and the two classes that implement them have names. A <strong>port</strong> is an interface through which the business logic talks to the outside world: <code>OrderRepository</code>, <code>ConfirmationSender</code>. An <strong>adapter</strong> is a class that implements a port for one technology: <code>JpaOrderRepository</code> for JPA, <code>EmailConfirmationSender</code> for email.</p>
+<p>The controller is an adapter too, for HTTP. But <code>OrderController</code> implements no port. Instead, it calls <code>OrderService</code> (the FAQ below says why).</p>
+<p>Alistair Cockburn gave them these names in 2005, in his article on the hexagonal architecture. That architecture is also called "ports and adapters" (<a href="07-one-family.html">Part 7</a>).</p>
+<figure class="diagram">
+<svg viewBox="0 0 640 300" role="img" aria-labelledby="d6-title">
+  <title id="d6-title">The domain-centric webshop. In the centre the business logic, plain Java: OrderService and its two ports, OrderRepository and ConfirmationSender. The adapter OrderController, for HTTP, imports OrderService. The adapters JpaOrderRepository, for JPA, and EmailConfirmationSender, for email, each implement a port. Every arrow points at the business logic.</title>
+  <defs>
+    <marker id="d6-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" class="dg-arrow" />
+    </marker>
+    <marker id="d6-arrow-accent" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" class="dg-arrow-accent" />
+    </marker>
+  </defs>
+  <rect x="160" y="10" width="340" height="196" rx="6" class="dg-soft" />
+  <text x="488" y="30" text-anchor="end" class="dg-muted">the business logic: plain Java</text>
+
+  <rect x="250" y="44" width="160" height="50" rx="4" class="dg-core" />
+  <text x="330" y="66" text-anchor="middle" class="dg-label">OrderService</text>
+  <text x="330" y="84" text-anchor="middle" class="dg-muted">the 10% rule</text>
+
+  <rect x="172" y="140" width="150" height="50" rx="4" class="dg-core" />
+  <text x="247" y="162" text-anchor="middle" class="dg-label">OrderRepository</text>
+  <text x="247" y="180" text-anchor="middle" class="dg-muted">a port: an interface</text>
+  <rect x="338" y="140" width="150" height="50" rx="4" class="dg-core" />
+  <text x="413" y="162" text-anchor="middle" class="dg-label">ConfirmationSender</text>
+  <text x="413" y="180" text-anchor="middle" class="dg-muted">a port: an interface</text>
+  <path d="M 300 94 L 262 138" class="dg-line" marker-end="url(#d6-arrow)" />
+  <path d="M 360 94 L 398 138" class="dg-line" marker-end="url(#d6-arrow)" />
+
+  <rect x="8" y="44" width="124" height="50" rx="4" class="dg-box" />
+  <text x="70" y="66" text-anchor="middle" class="dg-label">OrderController</text>
+  <text x="70" y="84" text-anchor="middle" class="dg-muted">an adapter: HTTP</text>
+  <path d="M 132 69 L 248 69" class="dg-line" marker-end="url(#d6-arrow)" />
+  <text x="204" y="60" text-anchor="middle" class="dg-muted">imports</text>
+
+  <rect x="142" y="240" width="170" height="50" rx="4" class="dg-box" />
+  <text x="227" y="262" text-anchor="middle" class="dg-label">JpaOrderRepository</text>
+  <text x="227" y="280" text-anchor="middle" class="dg-muted">an adapter: JPA</text>
+  <rect x="330" y="240" width="190" height="50" rx="4" class="dg-box" />
+  <text x="425" y="262" text-anchor="middle" class="dg-label">EmailConfirmationSender</text>
+  <text x="425" y="280" text-anchor="middle" class="dg-muted">an adapter: email</text>
+  <path d="M 232 240 L 243 192" class="dg-line-accent" marker-end="url(#d6-arrow-accent)" />
+  <path d="M 422 240 L 415 192" class="dg-line-accent" marker-end="url(#d6-arrow-accent)" />
+  <text x="328" y="226" text-anchor="middle" class="dg-accent">implements</text>
+</svg>
+<figcaption>This is the domain-centric webshop. Its business logic is plain Java: the service, and its two ports, which are interfaces. Every arrow points at the business logic. The controller imports the service. JpaOrderRepository and EmailConfirmationSender are adapters: each implements a port, so each imports the business logic.</figcaption>
+</figure>
+
+<h2>The call did not turn around, only the import</h2>
+<p>One thing is easy to get wrong. When the app runs, the calls go the same way as in Part 5: the controller calls the service, and the service calls the repository.</p>
+<p>What turned around is who imports whom. In Part 5, <code>OrderService</code> imported <code>OrderRepository</code>, a repository of the infrastructure. Now <code>JpaOrderRepository</code>, in the infrastructure, imports the port <code>OrderRepository</code> of the business logic.</p>
+<figure class="diagram">
+<svg viewBox="0 0 640 176" role="img" aria-labelledby="d7-title">
+  <title id="d7-title">Two rows. Top, when the app runs: OrderService calls save on JpaOrderRepository, which writes to the database. Bottom, in the source code: OrderService imports the port OrderRepository, and JpaOrderRepository imports that port too.</title>
+  <defs>
+    <marker id="d7-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" class="dg-arrow" />
+    </marker>
+    <marker id="d7-arrow-accent" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" class="dg-arrow-accent" />
+    </marker>
+  </defs>
+  <text x="10" y="16" class="dg-muted">When the app runs: who calls whom</text>
+  <rect x="10" y="26" width="140" height="42" rx="4" class="dg-box" />
+  <text x="80" y="52" text-anchor="middle" class="dg-label">OrderService</text>
+  <path d="M 150 47 L 238 47" class="dg-line" marker-end="url(#d7-arrow)" />
+  <text x="194" y="39" text-anchor="middle" class="dg-muted">calls save</text>
+  <rect x="240" y="26" width="160" height="42" rx="4" class="dg-box" />
+  <text x="320" y="52" text-anchor="middle" class="dg-label">JpaOrderRepository</text>
+  <path d="M 400 47 L 488 47" class="dg-line" marker-end="url(#d7-arrow)" />
+  <text x="444" y="39" text-anchor="middle" class="dg-muted">writes to</text>
+  <rect x="490" y="26" width="140" height="42" rx="10" class="dg-box" />
+  <text x="560" y="52" text-anchor="middle" class="dg-label">the database</text>
+
+  <text x="10" y="110" class="dg-muted">In the source code: who imports whom</text>
+  <rect x="10" y="120" width="140" height="42" rx="4" class="dg-box" />
+  <text x="80" y="146" text-anchor="middle" class="dg-label">OrderService</text>
+  <path d="M 150 141 L 238 141" class="dg-line" marker-end="url(#d7-arrow)" />
+  <text x="194" y="133" text-anchor="middle" class="dg-muted">imports</text>
+  <rect x="240" y="120" width="160" height="42" rx="4" class="dg-core" />
+  <text x="320" y="146" text-anchor="middle" class="dg-label">OrderRepository</text>
+  <path d="M 478 141 L 402 141" class="dg-line-accent" marker-end="url(#d7-arrow-accent)" />
+  <text x="440" y="133" text-anchor="middle" class="dg-accent">imports</text>
+  <rect x="480" y="120" width="150" height="42" rx="4" class="dg-box" />
+  <text x="555" y="146" text-anchor="middle" class="dg-label">JpaOrderRepository</text>
+</svg>
+<figcaption>The call and the import go different ways. When the app runs, the service calls save, and JpaOrderRepository writes to the database: the same direction as in the N-layered version. In the source code, the service and JpaOrderRepository both import the port OrderRepository. Only the import turned around.</figcaption>
+</figure>
+<p>Robert C. Martin calls this the dependency inversion principle: "High-level modules should not depend on low-level modules. Both should depend on abstractions." Alistair Cockburn quotes it in his article.</p>
+<p>In the webshop, the high-level module is the business logic: <code>OrderService</code>. The low-level modules are <code>JpaOrderRepository</code> and <code>EmailConfirmationSender</code>. The abstractions are the two ports.</p>
+
+<h2>Dependency inversion is not dependency injection: who owns the interface</h2>
+<p>In both versions of the webshop, the service gets a repository and a sender through its constructor. That is dependency injection: a class gets the objects that it works with handed in, and does not make them itself. And in both versions, <code>OrderRepository</code> is an interface. So what was inverted?</p>
+<p>What was inverted is the owner of the interface:</p>
+<div class="table-scroll">
+<table>
+  <tr><th></th><th>N-layered (Part 5)</th><th>Domain-centric</th></tr>
+  <tr><td>The interface <code>OrderRepository</code></td><td>Extends Spring Data's <code>JpaRepository</code>, in the package <code>repository</code></td><td>Plain Java with one method, in the package <code>application.port.out</code></td></tr>
+  <tr><td>Whose words it speaks</td><td>Spring Data's: many methods, on a JPA entity</td><td>The business logic's: <code>save</code>, on its own <code>Order</code></td></tr>
+  <tr><td>Who implements it</td><td>Spring Data, by itself</td><td>The webshop's own class, <code>JpaOrderRepository</code></td></tr>
+</table>
+</div>
+<p>If the interface belongs to the infrastructure, nothing is inverted: the business logic then still imports from the infrastructure. The inversion is that the business logic owns the interface. The interface sits in the business logic's package, and it speaks the business logic's words.</p>
+
+<h2>Who builds the service</h2>
+<p><code>OrderService</code> has no <code>@Service</code> annotation any more. So how does Spring make an object of it? One method in <code>ShopApplication</code>, the class that starts the webshop, builds it by hand:</p>
+<pre><code>@Bean
+OrderService orderService(<mark>OrderRepository</mark> orderRepository,
+                          <mark>ConfirmationSender</mark> confirmationSender) {
+    return new OrderService(orderRepository, confirmationSender);
+}</code></pre>
+<p>The method carries the annotation <code>@Bean</code>, so Spring calls it once. Its two parameters have the types of the two ports. So Spring passes in the objects whose classes implement those ports: the two adapters, <code>JpaOrderRepository</code> and <code>EmailConfirmationSender</code>.</p>
+<p>Spring keeps the <code>OrderService</code> that the method returns, and passes it to the constructor of <code>OrderController</code>. So this method is the only place where the business logic and its adapters meet. And even here, the code names only the two ports: Spring finds the adapters by them.</p>
+<p>Spring finds each adapter by its interface: it looks for the object whose class implements <code>OrderRepository</code>. Laravel's container can "bind an interface to a given implementation" too (<a href="https://laravel.com/docs/12.x/container">its docs</a>).</p>
+
+<p>All this has a price: more files, and a second class for the order, <code>OrderJpaEntity</code>. <a href="09-the-choice.html">Part 9</a> weighs the price against the gains.</p>
+
+<h2>Traps</h2>
+<ul>
+  <li>If the port extends <code>JpaRepository</code>, or its method takes an <code>OrderJpaEntity</code>, the business logic still knows JPA, through the port's words.</li>
+  <li>If the service makes its adapter itself, with <code>new JpaOrderRepository(…)</code>, the port changes nothing. The class with the rule then still names the JPA class. The exam's criterion IoC Principle and DI Implementation has that as its Unsatisfactory level: "Hardcodes dependencies within classes". IoC stands for inversion of control, and DI for dependency injection.</li>
+  <li>A developer may want to skip the second class <code>OrderJpaEntity</code>. If the developer then puts <code>@Entity</code> on the business logic's <code>Order</code>, JPA is back in the centre.</li>
+</ul>
+
+<dl class="terms">
+  <dt>Domain-centric architecture</dt>
+  <dd>A design with the business logic in the centre. The business logic depends on nothing technical, and everything technical depends on it.</dd>
+  <dt>Dependency inversion</dt>
+  <dd>The class with the rules and the technical class both depend on an interface, so the rules do not depend on the technology. The rules own that interface: it sits with them, and it says what they need.</dd>
+  <dt>Port and adapter</dt>
+  <dd>A port is an interface through which the business logic talks to the outside world (<code>OrderRepository</code>). An adapter implements it for one technology (<code>JpaOrderRepository</code>).</dd>
+</dl>
+
+
+
+<details>
+  <summary>FAQ (5 questions)</summary>
+  <p><strong>Where is the port for the controller?</strong> The controller is an adapter too. Cockburn has two kinds of adapters. One kind starts the work, such as a controller. The other kind is used by the application, such as <code>JpaOrderRepository</code>. He calls them primary and secondary, and adds: "They could be also called driving adapters and driven adapters."</p>
+  <p>On the controller's side, the public method <code>placeOrder</code> of <code>OrderService</code> does the job of a port. <code>OrderController</code> imports <code>OrderService</code>, so this dependency already points at the business logic. That is why the example has no interface between the controller and the service.</p>
+  <p>A bigger app can put an interface there too. Tom Hombergs wrote a Java book on this architecture (<a href="07-one-family.html">Part 7</a>). His example app has the interface <code>SendMoneyUseCase</code>. The app's controller calls <code>SendMoneyUseCase</code>, and the service <code>SendMoneyService</code> implements it.</p>
+  <p><strong>Must the business logic be free of every Spring annotation?</strong> The strict answer is yes. The Clean Architecture (<a href="07-one-family.html">Part 7</a>) is drawn as circles, and the frameworks are the outermost circle. Its Dependency Rule says that the code of an inner circle may not name anything of an outer circle. The example leaves <code>@Service</code> out of <code>OrderService</code> to show that the class works without Spring.</p>
+  <p>But an annotation such as <code>@Service</code> adds only one import of the framework. And a test can still build the class with <code>new</code>. So each team decides for itself how strict it is. </p>
+  <p><strong>What stops a developer from importing JPA in the business logic next month?</strong> In the example, nothing but the package names. But a test can check that the business logic imports no JPA. ArchUnit is a Java library "for checking the architecture of your Java code". It "can check dependencies between packages and classes".</p>
+  <p>Level 4 cuts Ticket Drop into modules, and adds a test of this kind for their borders. The test uses Spring Modulith, a library that checks the borders between the modules of one Spring app. Spring Modulith reads the classes with ArchUnit (Spring Modulith 2.0, checked in December 2026).</p>
+  <p><strong>Where does a call to a language model go?</strong> Behind a port, the same way as the email. The business logic owns a port that says what it needs, such as "summarise this review". An adapter calls the model. A test passes in a stand-in.</p>
+  <p><strong>Do the later levels come back to ports and adapters?</strong> Yes: level 4, inside Ticket Drop.</p>
+</details>
+
+<div class="callout">
+  <span class="label">Exam</span>
+  <p><strong>Interface-Based Decoupling.</strong> Sufficient: "Properly uses interfaces or abstract classes as injection targets to allow for swappable implementations." Good: "Demonstrates 'Dependency Inversion' by ensuring high-level modules do not depend on low-level modules; both depend on abstractions." An injection target is the type that a constructor asks for: in the webshop, the two ports.</p>
+  <p><strong>IoC Principle and DI Implementation.</strong> Sufficient: "Utilizes constructor or setter injection to decouple classes from their dependencies." Both versions of the webshop use constructor injection. With setter injection, the object is handed in through a method that sets it, after the object of the class was made.</p>
+  <p>IoC stands for inversion of control. Spring's reference explains the name: a class no longer makes or looks up its own helpers, and Spring hands them in (<a href="https://docs.spring.io/spring-framework/reference/core/beans/dependencies/factory-collaborators.html">Spring Framework</a>). In the webshop, <code>OrderService</code> does not make its repository and its sender: Spring hands them in. Dependency inversion is a different idea: it is about who owns the interface, such as <code>OrderRepository</code>.</p>
+  <p>To pass, every criterion needs Sufficient. Good is the level above Sufficient.</p>
+</div>
+
+<h2>Check yourself</h2>
+<div id="quiz"></div>
+<p>Primary source: <a href="https://alistair.cockburn.us/hexagonal-architecture/">Alistair Cockburn, Hexagonal architecture</a>, the article of 2005. Read its "Intent" first.</p>
+
+<hr>
+<footer class="lesson-footer">
+  <p>Previous: <a href="05-n-layered-architecture.html">N-layered architecture, three layers and what the rules depend on</a>. Next: <a href="07-one-family.html">One family, Hexagonal, Onion and Clean Architecture</a>. <a href="index.html">All parts of level 0</a>.</p>
+</footer>
+</main>
+<script src="../assets/quiz.js"></script>
+<script>
+renderQuiz('quiz', [
+  {
+    q: 'From the N-layered webshop to the domain-centric one, what turned around?',
+    options: [
+      'Who calls whom, when an order arrives',
+      'Who imports whom, in the source code',
+      'Both: the calls and also the imports',
+    ],
+    correct: 1,
+    explain: 'The service still calls save, and the JPA class still does the work. Only the import turned around: a class of the infrastructure now imports the port of the business logic.',
+  },
+  {
+    q: 'In the domain-centric webshop, where does the interface OrderRepository belong?',
+    options: [
+      'With the JPA class, which implements it',
+      'With Spring Data, which generates its code',
+      'With the business logic, which uses it',
+    ],
+    correct: 2,
+    explain: 'The business logic owns the port: it says what it needs, in its own words. If the interface belonged to the infrastructure, the business logic would import from the infrastructure again.',
+  },
+  {
+    q: 'Both versions of the webshop pass the repository into the constructor of the service. What does only the domain-centric one have?',
+    options: [
+      'An interface owned by the business logic',
+      'A port that extends Spring Data\'s JpaRepository',
+      'A repository whose type is an interface',
+    ],
+    correct: 0,
+    explain: 'Both versions use dependency injection, and in both the repository is an interface. The difference is the owner. In the N-layered version the interface extends Spring Data\'s JpaRepository. In the domain-centric one it is plain Java, and it belongs to the business logic.',
+  },
+  {
+    q: 'Say a bank app must send a code by SMS for each transfer. In a domain-centric design, what is the port?',
+    options: [
+      'The class that calls the SMS provider',
+      'The business logic\'s interface "send a code"',
+      'The network port of the SMS provider',
+    ],
+    correct: 1,
+    explain: 'A port is an interface through which the business logic talks to the outside world. It says what the business logic needs, in its own words: "send a code", and nothing about SMS. The class that calls the SMS provider is the adapter: it implements the port for one technology. A network port is another thing with the same name.',
+  },
+  {
+    q: 'A service has a port for its repository. But the service makes the adapter itself, with new JpaOrderRepository(...). What does the port change then?',
+    options: [
+      'Enough: the field has the port\'s type',
+      'Everything: a test can now swap it',
+      'Nothing: the service names the JPA class',
+    ],
+    correct: 2,
+    explain: 'The class with the rule then still names the JPA class, so it still depends on the technology. And nobody can hand in another implementation: Spring cannot, and a test cannot. The exam\'s criterion IoC Principle and DI Implementation has that as its Unsatisfactory level: "Hardcodes dependencies within classes". With dependency injection, the service gets its adapter through its constructor, and names only the port.',
+  },
+  {
+    q: 'A team writes a port OrderRepository in the package of the business logic. Its method takes an OrderJpaEntity. What is wrong?',
+    options: [
+      'The business logic knows JPA through the port',
+      'A port may not sit in that package',
+      'A port must always extend Spring Data\'s interface',
+    ],
+    correct: 0,
+    explain: 'A port speaks the words of the business logic. If its method takes a JPA class, the business logic must import that class, and so it knows JPA again. The package is right: the business logic owns the port. And a port that extends Spring Data\'s interface has the same problem: it speaks Spring Data\'s words.',
+  },
+  {
+    q: 'In the domain-centric webshop, who hands the adapters to OrderService?',
+    options: [
+      'OrderService: it makes the adapters it uses',
+      'The ports: each port makes its adapter',
+      'Spring: through the method that builds OrderService',
+    ],
+    correct: 2,
+    explain: 'One method in the start-up class builds OrderService. The method asks for the two ports, and Spring passes in the objects that it made of the two adapters. OrderService makes no adapter: it names only its ports. And a port is an interface: it makes nothing.',
+  },
+  {
+    q: 'Inversion of control (IoC) and dependency inversion sound alike. What is inversion of control about?',
+    options: [
+      'Who makes the objects a class uses',
+      'Who owns the interface a class uses',
+      'Which layer may call which other layer',
+    ],
+    correct: 0,
+    explain: 'With inversion of control, a class no longer makes or looks up the objects that it works with: Spring makes them and hands them in. In the webshop, OrderService gets its repository and its sender that way. Who owns the interface is the question of dependency inversion. And which layer may call which is the rule of the N-layered architecture.',
+  },
+  {
+    q: 'To save a class, a developer puts @Entity on the business logic\'s Order and deletes OrderJpaEntity. What is the result?',
+    options: [
+      'Nothing changes: an annotation is no dependency',
+      'JPA is back in the business logic',
+      'The adapter no longer needs the port',
+    ],
+    correct: 1,
+    explain: 'The annotation @Entity comes from JPA, so the class Order must import JPA. The business logic then depends on the technology again: JPA is back in the centre. The second class, OrderJpaEntity, is the price of keeping JPA out. The port and its adapter stay as they are.',
+  },
+]);
+</script>
+</body>
+</html>

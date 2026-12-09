@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ticket Drop in brief: The Foundations, level 0</title>
+<link rel="stylesheet" href="../assets/style.css">
+<link rel="stylesheet" href="../assets/diagrams.css">
+</head>
+<body>
+<main>
+<header class="lesson-header">
+  <p class="kicker">Level 0, The Foundations &middot; part 10 of 10 &middot; about 5 minutes</p>
+  <h1>Ticket Drop in brief</h1>
+</header>
+
+<p>Ticket Drop is the app of all the levels: a small ticket shop for concerts. It is one Spring Boot application with a Postgres database. Spring Boot is a Java framework for web apps, as Laravel is one for PHP. Over the levels it grows from 10 visitors a day to 10 million.</p>
+<p>A visitor does three things:</p>
+<ol>
+  <li>Logs in with any name. There is no password.</li>
+  <li>Clicks a seat to hold it. The seat is then kept for that visitor for 5 minutes.</li>
+  <li>Clicks the seat again to pay. A payment provider takes the money, the seat is sold, and the order is saved.</li>
+</ol>
+<p>Two things happen without a click, each every 10 seconds. The app frees the seats whose hold has run out. And it mails the organiser the number of tickets sold.</p>
+<figure class="diagram">
+<svg viewBox="0 0 640 204" role="img" aria-labelledby="d11-title">
+  <title id="d11-title">The browser calls the app, a Spring Boot application. The app calls three parts that the launcher starts: Postgres, which runs in Docker; a payment provider, a pretend system; and a mailer, a pretend system.</title>
+  <defs>
+    <marker id="d11-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" class="dg-arrow" />
+    </marker>
+  </defs>
+  <rect x="10" y="76" width="110" height="50" rx="10" class="dg-box" />
+  <text x="65" y="98" text-anchor="middle" class="dg-label">Browser</text>
+  <text x="65" y="116" text-anchor="middle" class="dg-muted">shows the page</text>
+  <path d="M 120 101 L 178 101" class="dg-line" marker-end="url(#d11-arrow)" />
+  <rect x="180" y="76" width="140" height="50" rx="4" class="dg-core" />
+  <text x="250" y="98" text-anchor="middle" class="dg-label">App</text>
+  <text x="250" y="116" text-anchor="middle" class="dg-muted">Spring Boot</text>
+
+  <rect x="380" y="6" width="252" height="192" rx="6" class="dg-soft" />
+  <text x="392" y="24" class="dg-muted">started by one launcher command</text>
+  <rect x="396" y="34" width="220" height="46" rx="4" class="dg-box" />
+  <text x="506" y="54" text-anchor="middle" class="dg-label">Postgres</text>
+  <text x="506" y="71" text-anchor="middle" class="dg-muted">the database, in Docker</text>
+  <rect x="396" y="88" width="220" height="46" rx="4" class="dg-box" />
+  <text x="506" y="108" text-anchor="middle" class="dg-label">Payment provider</text>
+  <text x="506" y="125" text-anchor="middle" class="dg-muted">a pretend system</text>
+  <rect x="396" y="142" width="220" height="46" rx="4" class="dg-box" />
+  <text x="506" y="162" text-anchor="middle" class="dg-label">Mailer</text>
+  <text x="506" y="179" text-anchor="middle" class="dg-muted">a pretend system</text>
+  <path d="M 320 88 L 394 60" class="dg-line" marker-end="url(#d11-arrow)" />
+  <path d="M 320 101 L 394 110" class="dg-line" marker-end="url(#d11-arrow)" />
+  <path d="M 320 114 L 394 162" class="dg-line" marker-end="url(#d11-arrow)" />
+</svg>
+<figcaption>This is what runs on a laptop. The browser shows the page and calls the app, a Spring Boot application. The app calls three parts: the database Postgres, which runs in Docker; a payment provider; and a mailer. One launcher command starts all three. The app is not one of them: it is started separately, with a command of its own. The payment provider and the mailer are small pretend systems. They stand in for systems that the shop does not own.</figcaption>
+</figure>
+<p>The launcher starts one more pretend system: the box office, the old ticket system of the concert hall. The first version of the app does not call it yet. From level 4 on, the app reports every sale to it.</p>
+<p>The code is small: 7 classes in one package. One class, <code>ApiController</code>, holds every endpoint: the code that speaks HTTP, the rules and the SQL, all together. So Ticket Drop starts neither N-layered (<a href="05-n-layered-architecture.html">Part 5</a>) nor domain-centric (<a href="06-dependency-inversion.html">Part 6</a>).</p>
+
+<h2>Check yourself</h2>
+<div id="quiz"></div>
+<p>Primary source: the Ticket Drop project that you are given at level 1, its code and its README. The README says what a visitor does, and how to start the app.</p>
+<footer class="lesson-footer">
+  <p>Previous: <a href="09-the-choice.html">The choice, what a domain-centric architecture buys and when layers are enough</a>. <a href="index.html">All parts of level 0</a>.</p>
+</footer>
+</main>
+<script src="../assets/quiz.js"></script>
+<script>
+renderQuiz('quiz', [
+  {
+    q: 'A visitor of Ticket Drop holds a seat, and never pays. Who makes the seat free again?',
+    options: [
+      'The browser, when the visitor closes the page',
+      'The database, by itself, after the 5 minutes',
+      'A timer in the app, every 10 seconds',
+    ],
+    correct: 2,
+    explain: 'A hold lasts 5 minutes. Every 10 seconds, the app frees the seats whose hold has run out, without anybody clicking. So it is the app that frees the seat: the browser does not, and the database does not do it by itself.',
+  },
+  {
+    q: 'On a laptop, the payment provider of Ticket Drop is a small pretend system. Why is it there?',
+    options: [
+      'The shop does not own the real one',
+      'The real one is built at level 4',
+      'The tests need a fake to run fast',
+    ],
+    correct: 0,
+    explain: 'The pretend systems stand in for systems that the shop does not own, such as the payment provider of another company. The running app calls the pretend one, so it is no stand-in for the tests only. And it is no part of the app that is still to be built: at level 4, the app only starts to report its sales to the box office.',
+  },
+  {
+    q: 'How is the code of Ticket Drop arranged when you get it?',
+    options: [
+      'N-layered: a controller, a service, a repository',
+      'No layers: one class holds it all',
+      'Domain-centric: with the rules in the centre',
+    ],
+    correct: 1,
+    explain: 'One class, ApiController, holds every endpoint: the code that speaks HTTP, the rules and the SQL, all together. An N-layered architecture would give each of the three a layer of its own. And a domain-centric architecture would keep the rules free of the database.',
+  },
+]);
+</script>
+</body>
+</html>

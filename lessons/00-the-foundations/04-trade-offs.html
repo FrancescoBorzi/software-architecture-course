@@ -1,0 +1,213 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Trade-offs, every fix has a price, and when to stop: The Foundations, level 0</title>
+<link rel="stylesheet" href="../assets/style.css">
+<link rel="stylesheet" href="../assets/diagrams.css">
+</head>
+<body>
+<main>
+<header class="lesson-header">
+  <p class="kicker">Level 0, The Foundations &middot; part 4 of 10 &middot; about 13 minutes</p>
+  <h1>Trade-offs, every fix has a price, and when to stop</h1>
+</header>
+
+
+<h2>The problem: every fix sounds great</h2>
+<p>The product page of a webshop is slow. Thousands of visitors open it, and each time the database runs the same query and returns the same result.</p>
+<p>One colleague proposes a cache: keep the result, and reuse it for the next visitor. Another colleague proposes to cut the app into services: small apps that each do one part of the work. The part with the product page could then run on more machines. An agent can build either one. Both sound great. Which one should the team take, and how far should it go?</p>
+
+<h2>The idea: everything is a trade-off</h2>
+<p>Mark Richards and Neal Ford wrote the book Fundamentals of Software Architecture. Richards states their first law of software architecture <a href="https://www.infoq.com/podcasts/software-architecture-hard-parts/">in a podcast</a>: "everything in software architecture is a trade-off."</p>
+<p>A <strong>trade-off</strong> is a choice in which each option gains one thing and pays for it with another. Take the cache:</p>
+<div class="table-scroll">
+<table>
+  <tr><th></th><th>It gains</th><th>It costs</th></tr>
+  <tr><td>A cache</td><td>Faster responses, and less work for the database</td><td>Stale data: a visitor can get an old response</td></tr>
+</table>
+</div>
+<p>So the first question for every proposal is: what does it cost? Neal Ford <a href="https://www.thoughtworks.com/en-us/insights/books/fundamentals-of-software-architecture">adds</a>: "if you think you've found something that isn't a trade-off, you just haven't discovered what that trade-off is yet."</p>
+
+<h2>Why is more important than how</h2>
+<p>Richards and Ford have a second law. In Richards's words, it says: "why is more important than how."</p>
+<p>How to add a cache is easy to find out: a developer looks it up, or an agent writes it. But why a cache, and why on this page? That is a different kind of question. Only somebody who knows the traffic, the team and the budget can answer it. And a year later, "why?" is the first thing that a new colleague asks.</p>
+
+<h2>Write the why down: an ADR</h2>
+<p>An <strong>ADR</strong>, an Architecture Decision Record, is a short text file that records one decision. It is kept in the repository, beside the code. Michael Nygard described ADRs in 2011. The form below has four parts, the same four as the ADR template that comes with Ticket Drop:</p>
+<div class="table-scroll">
+<table>
+  <tr><th>Part</th><th>What it answers</th></tr>
+  <tr><td>Context</td><td>What is the situation? Which forces are at play: load, cost, team, deadlines? What was measured?</td></tr>
+  <tr><td>Decision</td><td>What will the team do? One or two sentences, in full: "We will …"</td></tr>
+  <tr><td>Alternatives</td><td>Which other options did the team look at, and why did it not pick each of them?</td></tr>
+  <tr><td>Consequences</td><td>What gets easier? What gets harder? What must the team watch out for from now on?</td></tr>
+</table>
+</div>
+<p>An ADR also carries a date and a status: proposed, accepted, or replaced by a later one. Nygard's own form has a title, the context, the decision, a status and the consequences. The form above adds the alternatives and the date.</p>
+
+<p>An ADR is never rewritten. When the decision changes, a new ADR replaces the old one, and the old one stays. Nygard: "If a decision is reversed, we will keep the old one around, but mark it as superseded."</p>
+<p>What does an ADR buy? Say that a year later, somebody asks why the product page has a cache. If there is no ADR, nobody knows the reason. Then nobody dares to remove the cache, or somebody removes it and the page is slow again. If there is an ADR, the reason and the rejected options are two minutes of reading.</p>
+
+<h2>When to stop: the cheap fix first</h2>
+<p>There are many fixes, and most projects do not need them all. Three rules keep a team from building too much:</p>
+<ul>
+  <li><strong>Cheap fix first.</strong> For example: a cache before services.</li>
+  <li><strong>Measure before you change.</strong> Measure how long the page takes to respond, before the change and after it, under the same load: the same number of visitors at the same time. Without the two numbers, nobody knows whether the fix helped.</li>
+  <li><strong>Stop in time.</strong> Take the next, more expensive fix only when you can explain why the cheap fix is not enough.</li>
+</ul>
+<figure class="diagram">
+<svg viewBox="0 0 640 232" role="img" aria-labelledby="d3-title">
+  <title id="d3-title">Three fixes in a row, from cheap to expensive: a cache or a replica, then many services, then events between the services. Between two fixes stands a condition: only when you can explain why the step before is not enough. Below, a wedge that gets thicker to the right: each step costs more to build and to run.</title>
+  <defs>
+    <marker id="d3-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" class="dg-arrow" />
+    </marker>
+  </defs>
+  <rect x="10" y="20" width="150" height="56" rx="4" class="dg-core" />
+  <text x="85" y="44" text-anchor="middle" class="dg-label">a cache or a replica</text>
+  <text x="85" y="62" text-anchor="middle" class="dg-muted">the cheap fix</text>
+
+  <path d="M 160 48 L 243 48" class="dg-line" marker-end="url(#d3-arrow)" />
+  <text x="202" y="100" text-anchor="middle" class="dg-muted">only when you can</text>
+  <text x="202" y="115" text-anchor="middle" class="dg-muted">explain why the step</text>
+  <text x="202" y="130" text-anchor="middle" class="dg-muted">before is not enough</text>
+
+  <rect x="245" y="20" width="150" height="56" rx="4" class="dg-box" />
+  <text x="320" y="44" text-anchor="middle" class="dg-label">many services</text>
+  <text x="320" y="62" text-anchor="middle" class="dg-muted">each part its own app</text>
+
+  <path d="M 395 48 L 478 48" class="dg-line" marker-end="url(#d3-arrow)" />
+  <text x="437" y="100" text-anchor="middle" class="dg-muted">only when you can</text>
+  <text x="437" y="115" text-anchor="middle" class="dg-muted">explain why the step</text>
+  <text x="437" y="130" text-anchor="middle" class="dg-muted">before is not enough</text>
+
+  <rect x="480" y="20" width="150" height="56" rx="4" class="dg-box" />
+  <text x="555" y="44" text-anchor="middle" class="dg-label">events between them</text>
+  <text x="555" y="62" text-anchor="middle" class="dg-muted">services send messages</text>
+
+  <path d="M 10 190 L 630 190 L 630 156 z" class="dg-soft" />
+  <text x="320" y="214" text-anchor="middle" class="dg-muted">each step costs more to build and to run</text>
+</svg>
+<figcaption>The picture shows three fixes for a shop that grows, from cheap to expensive. The first fix, the cheap one, is a cache or a replica. A replica is a second database that holds the same data and answers the reads. The second fix is many services: each part of the shop becomes its own app. The third fix is events between the services: the services send each other messages. Each step costs more to build and to run. So a team takes the next step only when it can explain why the step before is not enough.</figcaption>
+</figure>
+<p>Building more than the problem needs is called over-engineering. A well-known warning against it is <strong>Yagni</strong>: "You Aren't Gonna Need It". Martin Fowler <a href="https://martinfowler.com/bliki/Yagni.html">explains it</a>: a capability that a team expects the software to need in the future "should not be built now".</p>
+
+<h2>Traps</h2>
+<ul>
+  <li>If a team takes the clever fix first, such as services, it pays the price of services for a problem that a cache might have solved.</li>
+  <li>If a team changes two things at once and then measures, nobody can say which of the two helped.</li>
+  <li>If a team measures only after the change, it has no number to compare with.</li>
+  <li>If an ADR lists only alternatives that nobody would pick, the decision looks obvious, but the ADR records no real choice. A real alternative is one that the team could have picked, with its real cost.</li>
+</ul>
+
+<dl class="terms">
+  <dt>Trade-off</dt>
+  <dd>A choice in which each way gains one thing and gives up another. An ADR names both sides.</dd>
+  <dt>ADR (Architecture Decision Record)</dt>
+  <dd>A short file recording one decision: context, decision, alternatives, consequences. Never rewritten: a later ADR replaces it, and the old ADR's status says so.</dd>
+  <dt>Yagni</dt>
+  <dd>"You Aren't Gonna Need It": do not build now what the software may need later.</dd>
+</dl>
+
+<details>
+  <summary>FAQ (2 questions)</summary>
+  <p><strong>Does an ADR not go out of date, like all documentation?</strong> Probably not, because of Nygard's rule that an ADR is never rewritten. An ADR records one decision on one date, and it never claims to describe the code of today. When the decision changes, a new ADR replaces it, and the old one is marked as replaced.</p>
+  <p><strong>Do the levels of Ticket Drop keep to "cheap fix first"?</strong> Yes. A cache and a replica come at level 3, before the split into services at level 5. And the split comes before the services talk through events.</p>
+</details>
+
+<div class="callout">
+  <span class="label">Exam</span>
+  <p>The interview asks for exactly this part: "you explain and defend your decisions: not only what you built, but why, what it cost and what you rejected."</p>
+  <p><strong>Architectural Analysis (Scalability &amp; Reusability).</strong> Sufficient: "Correctly identifies how specific patterns contribute to code reusability and system scalability." Good: "Evaluates the trade-off between architectural purity (patterns) and over-engineering/performance overhead."</p>
+  <p>For this part, the criterion asks what each fix costs, and when a fix is more than the problem needs: that is over-engineering.</p>
+  <p>To pass, every criterion needs Sufficient. Good is the level above Sufficient.</p>
+</div>
+
+<h2>Check yourself</h2>
+<div id="quiz"></div>
+<p>Primary source: <a href="https://cognitect.com/blog/2011/11/15/documenting-architecture-decisions">Michael Nygard, Documenting Architecture Decisions</a>. It is one page, and it is itself written as an ADR.</p>
+
+<hr>
+<footer class="lesson-footer">
+  <p>Previous: <a href="03-with-ai-agents.html">With AI agents, clean code and pattern names matter more</a>. Next: <a href="05-n-layered-architecture.html">N-layered architecture, three layers and what the rules depend on</a>. <a href="index.html">All parts of level 0</a>.</p>
+</footer>
+</main>
+<script src="../assets/quiz.js"></script>
+<script>
+renderQuiz('quiz', [
+  {
+    q: 'What matters most in an ADR?',
+    options: [
+      'How the team built the feature',
+      'Why the team chose this option',
+      'What the code does right now',
+    ],
+    correct: 1,
+    explain: 'How it was built can be read in the code, and so can what the code does today: an ADR never claims to describe that. Why this option, and why not the others, is in no code. That is what a colleague asks a year later.',
+  },
+  {
+    q: 'A team adds a cache and rewrites a slow query, in one release. The page is faster. What is the problem?',
+    options: [
+      'Nobody can say which change helped',
+      'A cache always makes data stale',
+      'Two changes cost twice the time',
+    ],
+    correct: 0,
+    explain: 'Measure before and after each change, under the same load. With two changes in one measurement, the team cannot tell which one made the page faster, or whether one of them made it slower. Stale data is the price of a cache, but it is not what went wrong here. And the time that the two changes took is not the problem either.',
+  },
+  {
+    q: 'A team finds a fix that seems to cost nothing. What does Neal Ford say about such a fix?',
+    options: [
+      'Take it first: it is the cheapest',
+      'Such fixes exist, but they are rare',
+      'Its price has not been found yet',
+    ],
+    correct: 2,
+    explain: 'Ford: "if you think you\'ve found something that isn\'t a trade-off, you just haven\'t discovered what that trade-off is yet." So the first question for every proposal stays: what does it cost? "Cheap fix first" is another rule: it compares fixes whose prices are known.',
+  },
+  {
+    q: 'A year after an ADR was written, the team reverses the decision. What happens to the old ADR?',
+    options: [
+      'It is rewritten with the new decision',
+      'It stays, and is marked as replaced',
+      'It is deleted: it is wrong now',
+    ],
+    correct: 1,
+    explain: 'An ADR records one decision on one date, so it is never rewritten and never deleted. A new ADR records the new decision. The old one stays, and its status says that it was replaced. Nygard: "we will keep the old one around, but mark it as superseded."',
+  },
+  {
+    q: 'An ADR for a cache lists two alternatives: "rewrite the whole shop" and "close the shop during busy hours". What is wrong with that ADR?',
+    options: [
+      'Nobody would pick either of those two',
+      'An ADR needs at least three alternatives',
+      'A decided ADR should list no alternatives',
+    ],
+    correct: 0,
+    explain: 'A real alternative is one that the team could have picked, with its real cost. With only alternatives that nobody would pick, the decision looks obvious, but the ADR records no real choice. The number of alternatives is not the point. And the rejected options belong in an ADR: the interview of the exam also asks what you rejected.',
+  },
+  {
+    q: 'The product page of a webshop is slow. One colleague proposes a cache. Another wants to cut the shop into services, "to be ready for growth". What do the three rules of this part say?',
+    options: [
+      'Services now: growth will need them anyway',
+      'Both at once, to save a release',
+      'The cache first, and measure the result',
+    ],
+    correct: 2,
+    explain: 'Cheap fix first: a cache costs less to build and to run than services. Measure before the change and after it, under the same load. And take the next step only when you can explain why the cache is not enough. Services "to be ready" means building now what the shop may need later: Yagni warns against that. And with both at once, nobody can say which of the two helped.',
+  },
+  {
+    q: 'A team adds a cache, and then measures the page for the first time. Say that the page now takes 200 ms. What does that number prove?',
+    options: [
+      'The cache works: 200 ms is quite fast',
+      'Nothing yet: there is no number from before',
+      'The cache failed: 200 ms is too slow',
+    ],
+    correct: 1,
+    explain: 'If a team measures only after the change, it has no number to compare with. The page may have taken 200 ms before the cache too. Only two numbers, one from before and one from after, under the same load, show whether the fix helped.',
+  },
+]);
+</script>
+</body>
+</html>

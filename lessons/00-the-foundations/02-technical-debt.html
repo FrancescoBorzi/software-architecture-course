@@ -1,0 +1,257 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Technical debt, borrowed speed and its interest: The Foundations, level 0</title>
+<link rel="stylesheet" href="../assets/style.css">
+<link rel="stylesheet" href="../assets/diagrams.css">
+</head>
+<body>
+<main>
+<header class="lesson-header">
+  <p class="kicker">Level 0, The Foundations &middot; part 2 of 10 &middot; about 16 minutes</p>
+  <h1>Technical debt, borrowed speed and its interest</h1>
+</header>
+
+
+<h2>The problem: a shortcut that nobody repairs</h2>
+<p>A webshop has a rule: an order of 100 euro or more gets 10% off. The rule sits in the class that places an order. On Thursday the team must also print the discount on the invoice. The release is on Friday.</p>
+<p>The clean way is to move the rule to one place. Then the class that places an order and the class for the invoice both use it. That takes a day. The shortcut is to write the same rule a second time, in the class for the invoice. That takes an hour. The team takes the shortcut, ships on Friday, and tells nobody.</p>
+<p>Three months later the discount becomes 15%. A developer changes the rule in the class that places an order. Nobody remembers that the rule is in two places. Now the invoice shows a different price from the order.</p>
+
+<h2>The idea: a loan with interest</h2>
+<p><strong>Technical debt</strong> is anything that makes the next change slower or riskier than it should be. It sits in the code, or in the way a team builds and ships the code. The rule in two places is technical debt.</p>
+<p>In 1992, Ward Cunningham compared such a shortcut with a loan, in a report on a system called WyCash: "Shipping first time code is like going into debt." First time code is code as it was first written, before anybody improved it. The comparison has three parts:</p>
+<ul>
+  <li><strong>The loan:</strong> the shortcut saved time. The team borrowed speed: here, most of a day.</li>
+  <li><strong>The interest:</strong> every later change in that code costs a bit more. Here, each change of the rule must be made twice, and somebody must remember that.</li>
+  <li><strong>Paying back:</strong> the team does the clean work after all, and moves the rule to one place. From then on, a change costs what it should.</li>
+</ul>
+<figure class="diagram">
+<svg viewBox="0 0 640 168" role="img" aria-labelledby="d2-title">
+  <title id="d2-title">A timeline. First the shortcut: the team ships sooner, which is the loan. Then two changes, each with an extra block of time, which is the interest. Then the clean-up, which pays the loan back. Then a change with no extra block: no interest.</title>
+  <defs>
+    <marker id="d2-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" class="dg-arrow" />
+    </marker>
+  </defs>
+  <text x="65" y="26" text-anchor="middle" class="dg-accent">the loan</text>
+  <rect x="10" y="40" width="110" height="56" rx="4" class="dg-core" />
+  <text x="65" y="64" text-anchor="middle" class="dg-label">the shortcut</text>
+  <text x="65" y="82" text-anchor="middle" class="dg-muted">ship sooner</text>
+
+  <text x="266" y="26" text-anchor="middle" class="dg-bad">interest: extra time per change</text>
+  <rect x="140" y="40" width="80" height="56" rx="4" class="dg-box" />
+  <text x="180" y="73" text-anchor="middle" class="dg-text">a change</text>
+  <rect x="220" y="40" width="36" height="56" rx="4" class="dg-box-bad" />
+  <text x="238" y="73" text-anchor="middle" class="dg-bad">+</text>
+  <rect x="276" y="40" width="80" height="56" rx="4" class="dg-box" />
+  <text x="316" y="73" text-anchor="middle" class="dg-text">a change</text>
+  <rect x="356" y="40" width="36" height="56" rx="4" class="dg-box-bad" />
+  <text x="374" y="73" text-anchor="middle" class="dg-bad">+</text>
+
+  <text x="462" y="26" text-anchor="middle" class="dg-good">paying back</text>
+  <rect x="412" y="40" width="100" height="56" rx="4" class="dg-core" />
+  <text x="462" y="64" text-anchor="middle" class="dg-label">the clean-up</text>
+  <text x="462" y="82" text-anchor="middle" class="dg-muted">one day of work</text>
+
+  <text x="572" y="26" text-anchor="middle" class="dg-good">no interest</text>
+  <rect x="532" y="40" width="80" height="56" rx="4" class="dg-box" />
+  <text x="572" y="73" text-anchor="middle" class="dg-text">a change</text>
+
+  <path d="M 10 126 L 628 126" class="dg-line" marker-end="url(#d2-arrow)" />
+  <text x="10" y="148" class="dg-muted">time</text>
+</svg>
+<figcaption>The shortcut lets the team ship sooner: that is the loan. After it, every change in that code takes extra time: that is the interest. The clean-up pays the loan back. The next change takes no extra time.</figcaption>
+</figure>
+<p>Martin Fowler puts the interest in one sentence: "The extra effort that it takes to add new features is the interest paid on the debt." His page on technical debt is this part's primary source.</p>
+<p>A loan is not a mistake in itself. Cunningham wrote: "A little debt speeds development so long as it is paid back promptly with a rewrite." And then: "The danger occurs when the debt is not repaid." In the webshop, the rewrite is the clean-up: the rule moves to one place.</p>
+
+<h2>What technical debt looks like</h2>
+<p>Six kinds that many teams know. For each kind, the last column gives an example of its interest: what a later change probably costs extra.</p>
+<div class="table-scroll">
+<table>
+  <tr><th>Kind</th><th>What it looks like</th><th>Its interest, for example</th></tr>
+  <tr><td>Duplicated code</td><td>The same rule in five places</td><td>A change must be made five times, and one place is forgotten</td></tr>
+  <tr><td>A giant class</td><td>2,000 lines that nobody dares to touch</td><td>Every change starts with reading 2,000 lines</td></tr>
+  <tr><td>Spaghetti code</td><td>Everything is tangled, so nobody can follow what calls what</td><td>A change in one place breaks something in another</td></tr>
+  <tr><td>No tests</td><td>Nobody dares to refactor: to rebuild code without changing what it does</td><td>Nobody knows what a change broke, until a user reports it</td></tr>
+  <tr><td>Manual steps</td><td>A deployment that only one colleague knows</td><td>Every release waits for that colleague</td></tr>
+  <tr><td>Old versions</td><td>A framework that is three major versions behind</td><td>The old version stops getting fixes, and the upgrade gets bigger every year</td></tr>
+</table>
+</div>
+
+<h2>How technical debt grows: broken windows</h2>
+<p>In a paper of 2008, researchers of the University of Groningen report experiments in the street. The experiments are not about software. Still, they say a lot about code.</p>
+<div class="table-scroll">
+<table>
+  <tr><th>The experiment</th><th>In tidy surroundings</th><th>With graffiti</th></tr>
+  <tr><td>A flyer hangs on a parked bike. What does the owner do with it?</td><td>33% threw the flyer on the street (clean walls)</td><td>69% threw the flyer on the street (graffiti on the walls)</td></tr>
+  <tr><td>An envelope sticks out of a mailbox, with a 5 euro note that can be seen. What do people who pass do?</td><td>13% stole the envelope (clean mailbox)</td><td>27% stole the envelope (graffiti on the mailbox)</td></tr>
+</table>
+</div>
+<p>Graffiti has nothing to do with stealing. Still, with graffiti on the mailbox, 27% stole the envelope, against 13% at a clean mailbox: twice as many. The researchers conclude that people who see that one rule was broken break other rules more easily. Their paper is "The Spreading of Disorder" (Keizer, Lindenberg and Steg, Science, 2008).</p>
+<p>The idea has an older name: the <strong>broken windows</strong> theory, of George Kelling and James Wilson (1982). It says: if one window stays broken, soon the other windows are broken too.</p>
+<p>Andrew Hunt and David Thomas took the idea to software, in their book The Pragmatic Programmer. Their tip is "Don't Live with Broken Windows". In full, the tip says: "Fix bad designs, wrong decisions, and poor code when you see them."</p>
+<p>Their point is that code works the same way. A developer who opens a messy class adds one more quick fix: nobody will notice it there. A developer who opens a tidy class thinks twice. So messy code gets messier, and tidy code stays tidy longer.</p>
+
+<h2>What bad code costs</h2>
+<p>Streets and windows are a comparison. They prove nothing about code. But a study of 2022 does. It looked at 39 codebases from companies, with 30,737 files in all. A tool, CodeScene, gave every file a score for its quality. Then the researchers compared the files with a low score to the healthy ones:</p>
+<ul>
+  <li>The low-quality files had 15 times more defects.</li>
+  <li>Resolving an issue in them took 124% more time on average. That is more than twice the time.</li>
+  <li>In them, the slowest issue took 9 times longer than the slowest issue in the healthy files. So in bad code, one issue can take far longer than the others, and the work is harder to plan.</li>
+</ul>
+<p>The study is "Code Red: The Business Impact of Code Quality", by Adam Tornhill and Markus Borg (<a href="https://arxiv.org/abs/2203.04374">its abstract</a>).</p>
+
+<h2>The choices: how to live with technical debt</h2>
+<p>No team avoids all technical debt. As an app grows, its debt normally grows too. But a team can keep the debt small. Three common mistakes, each with what works:</p>
+<div class="table-scroll">
+<table>
+  <tr><th>Common mistake</th><th>What works</th></tr>
+  <tr><td><strong>Later.</strong> "We clean it up later."</td><td><strong>A little every time.</strong> Leave the code cleaner than you found it. This is the <strong>Boy Scout Rule</strong> of Robert C. Martin, from his book Clean Code: "Leave the campground cleaner than you found it."</td></tr>
+  <tr><td><strong>Everywhere.</strong> The team polishes code that never changes.</td><td><strong>Where it hurts.</strong> Clean the code that changes most, because there the team pays the interest every week. Fowler calls messy code cruft, and writes: "crufty but stable areas of code can be left alone." Stable code is code that rarely changes.</td></tr>
+  <tr><td><strong>In silence.</strong> A developer takes a shortcut and tells nobody.</td><td><strong>On purpose.</strong> The team chooses the shortcut, and writes down why, and when to repair it.</td></tr>
+</table>
+</div>
+
+<h2>A little every time is not enough: plan the clean-up</h2>
+<p>Even with all three (a little every time, where it hurts, on purpose), a team still collects technical debt, only more slowly. So it must also plan time for the clean-up, regularly: for example one day a month, or one sprint every few sprints.</p>
+<p>That time is hard to sell. The people who decide what gets built mostly see features and bugs. A restaurant shows why the work that no user sees matters too:</p>
+<div class="table-scroll">
+<table>
+  <tr><th></th><th>In the restaurant</th><th>In software</th></tr>
+  <tr><td rowspan="2">What the guests see</td><td>Taking orders and serving food</td><td>Building features</td></tr>
+  <tr><td>Handling complaints</td><td>Fixing bugs</td></tr>
+  <tr><td rowspan="2">What the guests never see</td><td>Cleaning the kitchen</td><td>Cleaning up code</td></tr>
+  <tr><td>Maintaining the oven</td><td>Updating dependencies</td></tr>
+</table>
+</div>
+<p>A cook cleans while cooking: that is the "little every time". But a kitchen also gets a deep clean, and the oven gets its maintenance.</p>
+<p>If a restaurant skips the deep clean and the oven's maintenance once, nothing happens. If it skips them for a year, the cooking gets slower and guests get sick. In the end the inspector closes the place.</p>
+<p>Software has no inspector. So its debt grows quietly, until every change is slow.</p>
+
+<dl class="terms">
+  <dt>Technical debt</dt>
+  <dd>Anything in the code, or in the way a team builds and ships it, that makes the next change slower or riskier than it should be. The shortcut is the loan. The extra cost of every later change is the interest.</dd>
+  <dt>Broken windows</dt>
+  <dd>Bad designs, wrong decisions and poor code that nobody repairs. They invite more of the same.</dd>
+  <dt>Boy Scout Rule</dt>
+  <dd>With every change, leave the code a little cleaner than you found it (Robert C. Martin).</dd>
+</dl>
+
+
+
+<details>
+  <summary>FAQ (2 questions)</summary>
+  <p><strong>Is the broken windows theory not disproved?</strong> The theory was also used as a way of policing. As that, it is disputed, and the paper from Groningen says so itself. The experiments only show that small rule-breaking spreads. That is all this part takes from them.</p>
+  <p><strong>Is Code Red independent?</strong> Partly. The paper was accepted for the International Conference on Technical Debt 2022. But it measures quality with the Code Health score of one tool, CodeScene. And its first author, Adam Tornhill, works at CodeScene (the paper's first page).</p>
+</details>
+
+<h2>Check yourself</h2>
+<div id="quiz"></div>
+<p>Primary source: <a href="https://martinfowler.com/bliki/TechnicalDebt.html">Martin Fowler, Technical Debt</a>. It is one page, with a small example in days of work.</p>
+
+<hr>
+<footer class="lesson-footer">
+  <p>Previous: <a href="01-software-architecture.html">Software architecture, the decisions that are expensive to change</a>. Next: <a href="03-with-ai-agents.html">With AI agents, clean code and pattern names matter more</a>. <a href="index.html">All parts of level 0</a>.</p>
+</footer>
+</main>
+<script src="../assets/quiz.js"></script>
+<script>
+renderQuiz('quiz', [
+  {
+    q: 'To ship on Friday, a team copied a rule into a second class. Three months later, each change of the rule must be made in two places. In Cunningham\'s comparison, what is that double work?',
+    options: [
+      'The loan',
+      'Paying back',
+      'The interest',
+    ],
+    correct: 2,
+    explain: 'The loan is the time that the shortcut saved: most of a day. The interest is what every later change costs extra: here, each change of the rule must be made twice. Paying back is the clean-up: the rule moves to one place.',
+  },
+  {
+    q: 'A team has two days for clean-up. Where does it start?',
+    options: [
+      'In the code it changes most',
+      'In the oldest code it has',
+      'In the ugliest code it has',
+    ],
+    correct: 0,
+    explain: 'In the code that changes most, the team pays the interest every week. Old code and ugly code cost no interest as long as nobody changes them, so they can wait.',
+  },
+  {
+    q: 'A developer must add a feature to a class that is already full of quick fixes. By the idea of broken windows, what is the developer likely to do?',
+    options: [
+      'Clean the whole class before the feature',
+      'Add one more quick fix to it',
+      'Take extra care: the class is fragile',
+    ],
+    correct: 1,
+    explain: 'A developer who opens a messy class adds one more quick fix: nobody will notice it there. A developer who opens a tidy class thinks twice. So messy code gets messier. That is why Hunt and Thomas say "Don\'t Live with Broken Windows": repair a small mess when you see it.',
+  },
+  {
+    q: 'A team takes a shortcut on purpose to make a deadline, and repairs it the week after. How does Cunningham\'s comparison with a loan judge that?',
+    options: [
+      'As fine: a little debt speeds development',
+      'As a mistake: debt is always bad',
+      'As free: such debt has no interest',
+    ],
+    correct: 0,
+    explain: 'A loan is not a mistake in itself. Cunningham wrote that a little debt speeds development, as long as it is paid back promptly. The danger is debt that is not repaid. But the week was not free: until the repair, every change in that code cost a bit more.',
+  },
+  {
+    q: 'A developer takes a shortcut to make a release. What makes it debt "on purpose", and not debt "in silence"?',
+    options: [
+      'The shortcut is small and easy to repair',
+      'The developer plans to repair it some day',
+      'The team chose it and wrote down why',
+    ],
+    correct: 2,
+    explain: 'On purpose means that the team chooses the shortcut, and writes down why, and when to repair it. A small shortcut that only one developer knows about is still debt in silence. And a plan for "some day", in one developer\'s head, is the mistake "later".',
+  },
+  {
+    q: 'A team keeps to the Boy Scout Rule with every change. Why does it still need planned time for clean-up?',
+    options: [
+      'The rule is only for new code',
+      'The rule only slows the debt down',
+      'Planned time replaces the rule over time',
+    ],
+    correct: 1,
+    explain: 'Even with the good habits, a team still collects technical debt, only more slowly. So it also plans time for the clean-up, regularly. A cook cleans while cooking, and the kitchen still gets its deep clean. The rule is for all code that a developer changes, old code too. And planned time comes on top of the rule, not in its place.',
+  },
+  {
+    q: 'In the study Code Red, the slowest issue in the low-quality files took 9 times longer than the slowest issue in the healthy files. What follows from that for a team?',
+    options: [
+      'Bad code makes work harder to plan',
+      'Each issue there takes 9 times longer',
+      'Bad code has 9 times more defects',
+    ],
+    correct: 0,
+    explain: 'The 9 times is about the slowest issue only. On average, an issue in the low-quality files took 124% more time: more than twice the time. So in bad code, one issue can take far longer than the others. That makes the work harder to plan. The defects have a number of their own: 15 times more.',
+  },
+  {
+    q: 'A team\'s code is tidy, but only one colleague knows how to deploy it. Is that technical debt?',
+    options: [
+      'No: technical debt is only messy source code',
+      'Yes: every release waits for that one colleague',
+      'No: a deployment is no part of development',
+    ],
+    correct: 1,
+    explain: 'Technical debt is anything that makes the next change slower or riskier than it should be, also in the way a team builds and ships its code. With manual steps that only one colleague knows, every release waits for that colleague. Missing tests and an old version of a framework are debt in the same way.',
+  },
+  {
+    q: 'Why is planned time for clean-up hard to get in many teams?',
+    options: [
+      'Developers do not like to clean up code',
+      'Cleaning a little every time is always enough',
+      'Those who decide mostly see features and bugs',
+    ],
+    correct: 2,
+    explain: 'The people who decide what gets built mostly see features and bugs. Clean-up is work that no user sees, like the deep clean of a restaurant\'s kitchen, and it matters all the same. A little every time is not enough: with it, a team still collects technical debt, only more slowly.',
+  },
+]);
+</script>
+</body>
+</html>

@@ -1,0 +1,279 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>N-layered architecture, three layers and what the rules depend on: The Foundations, level 0</title>
+<link rel="stylesheet" href="../assets/style.css">
+<link rel="stylesheet" href="../assets/diagrams.css">
+</head>
+<body>
+<main>
+<header class="lesson-header">
+  <p class="kicker">Level 0, The Foundations &middot; part 5 of 10 &middot; about 17 minutes</p>
+  <h1>N-layered architecture, three layers and what the rules depend on</h1>
+</header>
+
+
+<h2>The problem: where does each kind of code go</h2>
+<p>Take a small webshop with one endpoint: place an order. A customer sends her email address and an amount:</p>
+<pre><code>POST /orders
+
+{
+  "customerEmail": "anna@example.com",
+  "amount": 120.00
+}</code></pre>
+<p>The webshop then does three things:</p>
+<ol>
+  <li>It applies a rule of the business: an order of 100 euro or more gets 10% off. Anna's order is 120 euro, so she pays 108 euro.</li>
+  <li>It saves the order in the database.</li>
+  <li>It sends Anna a confirmation email.</li>
+</ol>
+<p>So one request needs three kinds of code: code that speaks HTTP, code for the rule, and code that talks to the database and the mail server. If all three sit in one class, every change touches everything. So where does each kind go?</p>
+
+<h2>The idea: one layer per kind of work</h2>
+<p>The classic answer is the <strong>N-layered architecture</strong>. It sorts the code into layers, one above the other, and each layer does one kind of work. The N stands for the number of layers: here three.</p>
+<div class="table-scroll">
+<table>
+  <tr><th>Layer</th><th>Its work</th><th>In Spring Boot</th></tr>
+  <tr><td>Presentation</td><td>Receives the HTTP request, and returns the response</td><td>A controller</td></tr>
+  <tr><td>Business logic</td><td>The rules of the business, and the steps of each task</td><td>A service</td></tr>
+  <tr><td>Infrastructure</td><td>Everything that talks to the outside world: here the database and the mail server</td><td>A repository, a mail sender</td></tr>
+</table>
+</div>
+<p><strong>Business logic</strong> is the code for the rules of the business itself, such as the 10% rule. It is the reason that the app exists. The other two layers are technical: every webshop needs HTTP and a database.</p>
+<p>The controller calls the service, and the service calls the repository: each layer uses only the layer below it.</p>
+<figure class="diagram">
+<svg viewBox="0 0 640 266" role="img" aria-labelledby="d4-title">
+  <title id="d4-title">Left, the three layers from top to bottom: presentation, business logic, infrastructure, each depending on the one below. Right, the webshop's classes in them: OrderController depends on OrderService, which holds the 10% rule. OrderService depends on OrderRepository, of Spring Data JPA, and on JavaMailSender, of Spring's mail support.</title>
+  <defs>
+    <marker id="d4-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" class="dg-arrow" />
+    </marker>
+  </defs>
+  <text x="20" y="16" class="dg-muted">The three layers</text>
+  <rect x="20" y="28" width="170" height="50" rx="4" class="dg-box" />
+  <text x="105" y="50" text-anchor="middle" class="dg-label">Presentation</text>
+  <text x="105" y="68" text-anchor="middle" class="dg-muted">speaks HTTP</text>
+  <path d="M 105 78 L 105 110" class="dg-line" marker-end="url(#d4-arrow)" />
+  <text x="115" y="98" class="dg-muted">depends on</text>
+  <rect x="20" y="112" width="170" height="50" rx="4" class="dg-core" />
+  <text x="105" y="134" text-anchor="middle" class="dg-label">Business logic</text>
+  <text x="105" y="152" text-anchor="middle" class="dg-muted">the rules</text>
+  <path d="M 105 162 L 105 194" class="dg-line" marker-end="url(#d4-arrow)" />
+  <text x="115" y="182" class="dg-muted">depends on</text>
+  <rect x="20" y="196" width="170" height="50" rx="4" class="dg-box" />
+  <text x="105" y="218" text-anchor="middle" class="dg-label">Infrastructure</text>
+  <text x="105" y="236" text-anchor="middle" class="dg-muted">database, mail server</text>
+
+  <text x="262" y="16" class="dg-muted">The webshop's classes, in Spring Boot</text>
+  <rect x="350" y="28" width="180" height="50" rx="4" class="dg-box" />
+  <text x="440" y="58" text-anchor="middle" class="dg-label">OrderController</text>
+  <path d="M 440 78 L 440 110" class="dg-line" marker-end="url(#d4-arrow)" />
+  <rect x="350" y="112" width="180" height="50" rx="4" class="dg-core" />
+  <text x="440" y="134" text-anchor="middle" class="dg-label">OrderService</text>
+  <text x="440" y="152" text-anchor="middle" class="dg-muted">the 10% rule</text>
+  <path d="M 400 162 L 366 194" class="dg-line" marker-end="url(#d4-arrow)" />
+  <path d="M 480 162 L 514 194" class="dg-line" marker-end="url(#d4-arrow)" />
+  <rect x="262" y="196" width="170" height="50" rx="4" class="dg-box" />
+  <text x="347" y="218" text-anchor="middle" class="dg-label">OrderRepository</text>
+  <text x="347" y="236" text-anchor="middle" class="dg-muted">Spring Data JPA</text>
+  <rect x="448" y="196" width="170" height="50" rx="4" class="dg-box" />
+  <text x="533" y="218" text-anchor="middle" class="dg-label">JavaMailSender</text>
+  <text x="533" y="236" text-anchor="middle" class="dg-muted">Spring's mail support</text>
+</svg>
+<figcaption>On the left are the three layers. On the right are the webshop's classes, each in its layer. An arrow means "depends on". OrderController depends on OrderService. OrderService holds the 10% rule, and it depends on technical types: the picture shows two. One is OrderRepository, a repository of Spring Data JPA, Spring's library for repositories on a database. The other is JavaMailSender, the mail sender of Spring's mail support. So every arrow points down, and the last ones end at the bottom, in the infrastructure.</figcaption>
+</figure>
+
+<h2>The three layers in code</h2>
+<p>First comes the presentation layer: the controller. It receives the request and passes it on:</p>
+<pre><code>@RestController
+@RequestMapping("/orders")
+public class OrderController {
+    <span class="cm">// ... the constructor takes an OrderService</span>
+
+    @PostMapping
+    public Order placeOrder(@RequestBody PlaceOrderRequest request) {
+        return <mark>orderService.placeOrder</mark>(request.customerEmail(), request.amount());
+    }
+}</code></pre>
+<ul>
+  <li><code>@RestController</code> and <code>@RequestMapping("/orders")</code>: these two annotations of Spring make the class answer HTTP requests, here the requests for <code>/orders</code>.</li>
+  <li><code>@PostMapping</code>: this method answers a <code>POST</code>. <code>@RequestBody</code> tells Spring to turn the JSON of the request into a <code>PlaceOrderRequest</code>, a small class with the two fields.</li>
+  <li><code>orderService.placeOrder(…)</code>: the controller does no work of its own. It hands the email address and the amount to the service.</li>
+</ul>
+<p>Then comes the business logic: the service. Its method <code>placeOrder</code> does the three things, in order:</p>
+<pre><code><span class="cm">// ... the constructor takes an OrderRepository and a JavaMailSender</span>
+
+public Order placeOrder(String customerEmail, BigDecimal amount) {
+    BigDecimal total = amount;
+    <mark>if (amount.compareTo(new BigDecimal("100")) &gt;= 0) {
+        total = amount.multiply(new BigDecimal("0.90"))
+                .setScale(2, RoundingMode.HALF_UP);
+    }</mark>
+
+    Order order = orderRepository.save(new Order(customerEmail, total));
+
+    SimpleMailMessage message = new SimpleMailMessage();
+    message.setTo(customerEmail);
+    message.setSubject("Your order is confirmed");
+    message.setText("Total: " + total + " euro");
+    mailSender.send(message);
+
+    return order;
+}</code></pre>
+<ul>
+  <li>The marked lines are the rule. <code>BigDecimal</code> is Java's type for exact decimal numbers, such as money. If the amount is 100 or more, the total is the amount times 0.90, rounded to two decimals.</li>
+  <li><code>orderRepository.save(…)</code>: saves the order through the repository. The order comes back with the number that the database gave it.</li>
+  <li>The five lines with <code>message</code> and <code>mailSender</code>: build an email and send it. <code>SimpleMailMessage</code> is Spring's type for a plain email, and <code>JavaMailSender</code> its type for sending one.</li>
+</ul>
+<p>Last comes the infrastructure: the repository. Below it in the code is <code>Order</code>, the class that stands for the table <code>orders</code>. <code>Order</code> sits in a package of its own, <code>model</code>, beside the three layers, and all three use it.</p>
+<pre><code>public interface OrderRepository extends <mark>JpaRepository&lt;Order, Long&gt;</mark> {
+}
+
+<mark>@Entity</mark>
+@Table(name = "orders")
+public class Order {
+    @Id
+    @GeneratedValue
+    private Long id;
+    private String customerEmail;
+    private BigDecimal total;
+    <span class="cm">// ... constructors and getters</span>
+}</code></pre>
+<ul>
+  <li><code>extends JpaRepository&lt;Order, Long&gt;</code>: <code>JpaRepository</code> is an interface of Spring Data JPA, a library of Spring. Spring Data itself provides the class that implements the interface. So the repository has no code of the team's own. The two types in angle brackets say what the repository stores: <code>Order</code> objects, whose key is a <code>Long</code>, a whole number.</li>
+  <li><code>@Entity</code>: this annotation makes <code>Order</code> a JPA entity. JPA, the Jakarta Persistence API, is Java's standard for storing objects in tables. A JPA entity is a class that stands for a database table: each <code>Order</code> object is one row of the table <code>orders</code>.</li>
+  <li><code>@Id</code> and <code>@GeneratedValue</code>: the field <code>id</code> is the row's key, and the database gives each new order its number.</li>
+</ul>
+<p>Symfony's Doctrine has the same pair of classes: an entity class with the attribute <code>#[ORM\Entity]</code>, and a repository class for that entity.</p>
+
+<h2>What depends on what</h2>
+<p>Now look at the imports at the top of the service's file:</p>
+<pre><code>import <mark>com.example.shop.model.Order</mark>;
+import <mark>com.example.shop.repository.OrderRepository</mark>;
+import <mark>org.springframework.mail.SimpleMailMessage</mark>;
+import <mark>org.springframework.mail.javamail.JavaMailSender</mark>;
+import org.springframework.stereotype.Service;</code></pre>
+<ul>
+  <li>The first two imports are the webshop's own classes. But both are JPA types: <code>Order</code> is the entity, and <code>OrderRepository</code> extends Spring Data's interface.</li>
+  <li>The next two come from Spring's mail library.</li>
+  <li>The last import brings in <code>@Service</code>, Spring's annotation for a class of the business logic. With this annotation, Spring makes one object of <code>OrderService</code> and hands that object to the controller. So the class also names Spring itself: <a href="06-dependency-inversion.html">Part 6</a> comes back to that.</li>
+</ul>
+<p>In the picture above, an arrow means "depends on". In code, that is an import. Every arrow points down, and the arrows from <code>OrderService</code> end at the bottom, in the infrastructure. So the business logic, the most valuable code, depends on the infrastructure, the most technical code. That has three results:</p>
+<ol>
+  <li>The class with the 10% rule cannot even be compiled without JPA and Spring's mail library.</li>
+  <li>A test of the 10% rule must first put stand-ins in the place of the repository and the mail sender (<a href="08-testing-the-business-logic.html">Part 8</a>). A stand-in is an object that only pretends to save or to send.</li>
+  <li>If the shop moves to another way of sending mail, a developer edits the class that holds the business rule.</li>
+</ol>
+<p>For many apps, these three results are a fair price. In return, the N-layered design has few files, and a request is easy to follow. For those apps, the N-layered architecture is the right choice (<a href="09-the-choice.html">Part 9</a>). But some apps have many rules that must live for years. For such an app, <a href="06-dependency-inversion.html">Part 6</a> turns around the arrow from <code>OrderService</code> to the infrastructure.</p>
+
+<h2>Traps</h2>
+<ul>
+  <li>If a controller works out the discount itself and then calls the service, the rule is not where developers look for it. And a second way into the app, such as an import job, skips the rule.</li>
+  <li>If a controller calls the repository itself "because it is only a read", the request skips the business logic. Then the next developer may do the same for a write.</li>
+  <li>A developer assumes that the service does not depend on the database, because the database code is hidden in a repository. But the service still imports the repository's types: here a JPA entity.</li>
+</ul>
+
+<dl class="terms">
+  <dt>N-layered architecture</dt>
+  <dd>Presentation in a controller, business logic in a service, infrastructure in a repository. A layer uses only the one directly below it.
+    <span class="avoid">Also called: layered architecture, three tiers (the name of the exam's criteria).</span></dd>
+  <dt>Business logic</dt>
+  <dd>The code for the rules of the business itself, such as "an order of 100 euro or more gets 10% off".
+    <span class="avoid">Also called: domain logic, business rules.</span></dd>
+</dl>
+
+
+
+<details>
+  <summary>FAQ (3 questions)</summary>
+  <p><strong>Is a layer the same as a tier?</strong> In the exam's criteria, yes: they call these three layers tiers, and the bottom one the data layer. Elsewhere, a tier is a place where a part of a system runs: the browser, the application, the database. Martin Fowler keeps the two apart: these are "logical layers not physical tiers".</p>
+  <p><strong>If the rule moves into a method or a class of its own, is that not enough?</strong> It is a good first step, and for an app this small it is enough: the rule can then be tested alone.</p>
+  <p>But <code>OrderService</code> still imports the JPA entity <code>Order</code>, the Spring Data repository <code>OrderRepository</code> and the mail sender <code>JavaMailSender</code>.</p>
+  <p>A domain-centric architecture (<a href="06-dependency-inversion.html">Part 6</a>) moves every dependency on the outside world out of the service. Each one goes into a class of its own. That class implements an interface that belongs to the business logic: the interface sits in the business logic's own package. <code>OrderService</code> then calls only that interface, so it imports nothing of JPA or of Spring's mail library.</p>
+  <p><strong>Do the later levels keep the three layers?</strong> Yes. Level 4 cuts Ticket Drop into modules. Inside each module, level 4 comes back to the three layers, under the name three tiers, with a repository and with DTOs: small classes that only carry data from one layer to the next.</p>
+</details>
+
+<div class="callout">
+  <span class="label">Exam</span>
+  <p><strong>Tier Separation &amp; Logic Distribution.</strong> Sufficient: "Correctly segregates logic into Presentation (Controller), Business (Service), and Data (Repository) layers." Good: "Enforces strict layer isolation where layers only communicate with those immediately adjacent; uses DTOs for data transfer."</p>
+  <p>To pass, every criterion needs Sufficient. Good is the level above Sufficient. Level 4 comes back to the DTOs that Good asks for. A DTO, a data transfer object, is a small class that only carries data from one layer to the next, such as <code>PlaceOrderRequest</code> here.</p>
+</div>
+
+<h2>Check yourself</h2>
+<div id="quiz"></div>
+<p>Primary source: <a href="https://martinfowler.com/bliki/PresentationDomainDataLayering.html">Martin Fowler, Presentation Domain Data Layering</a>. It is one page, on what the three layers are good for and where they stop helping.</p>
+
+<hr>
+<footer class="lesson-footer">
+  <p>Previous: <a href="04-trade-offs.html">Trade-offs, every fix has a price, and when to stop</a>. Next: <a href="06-dependency-inversion.html">Dependency inversion, turn one arrow around</a>. <a href="index.html">All parts of level 0</a>.</p>
+</footer>
+</main>
+<script src="../assets/quiz.js"></script>
+<script>
+renderQuiz('quiz', [
+  {
+    q: 'In the N-layered webshop, why can the class with the 10% rule not be compiled without JPA?',
+    options: [
+      'It imports the entity and the repository',
+      'It saves the order in the database',
+      'Spring needs JPA for every service class',
+    ],
+    correct: 0,
+    explain: 'The compiler needs every type that a class imports. The service imports Order, which is a JPA entity, and OrderRepository, which extends an interface of Spring Data JPA. The order is saved when the app runs, not when the class is compiled. And Spring does not ask for JPA: without those two imports, a service compiles without it.',
+  },
+  {
+    q: 'A controller works out the discount itself, in place of the service, and then calls the service. What is the risk?',
+    options: [
+      'None, since every order passes the controller',
+      'A second way in skips the rule',
+      'The rule now runs twice per order',
+    ],
+    correct: 1,
+    explain: 'A business rule in the presentation layer is applied only to requests that come through that controller. Another way into the app, such as an import job, calls the service and never meets the rule. So not every order passes the controller. And the rule runs once, but in the wrong place: developers look for it in the service.',
+  },
+  {
+    q: 'Say a bank app has this rule: a transfer of more than 10,000 euro needs a second approval. In an N-layered architecture, where does the rule go?',
+    options: [
+      'In the controller, before it calls the service',
+      'In the repository, before it saves the transfer',
+      'In the service, before it calls the repository',
+    ],
+    correct: 2,
+    explain: 'The rule is a rule of the bank itself, so it is business logic, and business logic goes in the service. The controller only receives the request and returns the response. The repository only talks to the database. A rule in one of those two is not where developers look for it.',
+  },
+  {
+    q: 'A controller reads the orders straight from the repository, "because it is only a read". What is the risk, by this part?',
+    options: [
+      'The next developer does it for writes',
+      'None: only writes need the business logic',
+      'The repository then depends on the controller',
+    ],
+    correct: 0,
+    explain: 'The request then skips the business logic. For one read, that may do no harm. But the next developer may do the same for a write, and a write that skips the service skips the rules. That is why the Good level of the exam asks for strict layer isolation: a layer talks only to the layer right next to it. The repository itself does not change: it depends on nobody above it.',
+  },
+  {
+    q: 'The N-layered webshop moves to another way of sending mail. Which class must a developer edit?',
+    options: [
+      'OrderController, the class that receives the request',
+      'OrderService, the class with the 10% rule',
+      'Only a mail class in the infrastructure',
+    ],
+    correct: 1,
+    explain: 'The five lines that build and send the email sit in the method placeOrder of OrderService, beside the 10% rule. So a change in the way of sending mail means an edit in the class that holds the business rule. The N-layered webshop has no mail class of its own in the infrastructure: the service uses Spring\'s JavaMailSender itself.',
+  },
+  {
+    q: 'The exam\'s criteria speak of three "tiers". What do they mean by a tier?',
+    options: [
+      'One of the three layers of code',
+      'A machine that a part runs on',
+      'A service in a system of microservices',
+    ],
+    correct: 0,
+    explain: 'In the exam\'s criteria, the three tiers are the three layers of this part: presentation, business and data. Elsewhere, a tier is a place where a part of a system runs, such as the browser or the database. So "tier" has two meanings, and the exam uses the first one. A service is neither of the two.',
+  },
+]);
+</script>
+</body>
+</html>

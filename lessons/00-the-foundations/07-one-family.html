@@ -1,0 +1,235 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>One family, Hexagonal, Onion and Clean Architecture: The Foundations, level 0</title>
+<link rel="stylesheet" href="../assets/style.css">
+<link rel="stylesheet" href="../assets/diagrams.css">
+</head>
+<body>
+<main>
+<header class="lesson-header">
+  <p class="kicker">Level 0, The Foundations &middot; part 7 of 10 &middot; about 13 minutes</p>
+  <h1>One family, Hexagonal, Onion and Clean Architecture</h1>
+</header>
+
+
+<h2>The problem: three names for what looks like one thing</h2>
+<p>A job ad asks for "hexagonal architecture". A colleague's last project used "Clean Architecture". An agent proposes "an onion architecture". Are these three different designs? People mix the names up all the time.</p>
+
+<h2>The idea: one family</h2>
+<p>All three are domain-centric architectures: the business logic sits in the centre, and every dependency points at the centre (<a href="06-dependency-inversion.html">Part 6</a>). They differ in their drawing, and in how much they prescribe.</p>
+<figure class="diagram">
+<svg viewBox="0 0 640 262" role="img" aria-labelledby="d8-title">
+  <title id="d8-title">Three drawings side by side. Hexagonal, by Cockburn, 2005: a hexagon with the application inside, and arrows from HTTP, database and mail pointing in. Onion, by Palermo, 2008: three rings, with the domain model in the centre, interfaces around it, and UI and database at the edge. Clean, by Martin, 2012: four circles, from the centre entities, use cases, adapters, frameworks. In all three an arrow points to the centre.</title>
+  <defs>
+    <marker id="d8-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" class="dg-arrow-accent" />
+    </marker>
+  </defs>
+  <text x="105" y="18" text-anchor="middle" class="dg-label">Hexagonal</text>
+  <text x="105" y="34" text-anchor="middle" class="dg-muted">Cockburn, 2005</text>
+  <path d="M 45 150 L 75 98 L 135 98 L 165 150 L 135 202 L 75 202 z" class="dg-core" />
+  <text x="105" y="154" text-anchor="middle" class="dg-text">application</text>
+  <text x="6" y="138" class="dg-muted">HTTP</text>
+  <path d="M 8 150 L 43 150" class="dg-line-accent" marker-end="url(#d8-arrow)" />
+  <text x="170" y="138" class="dg-muted">database</text>
+  <path d="M 204 150 L 167 150" class="dg-line-accent" marker-end="url(#d8-arrow)" />
+  <text x="113" y="230" class="dg-muted">mail</text>
+  <path d="M 105 240 L 105 204" class="dg-line-accent" marker-end="url(#d8-arrow)" />
+
+  <text x="320" y="18" text-anchor="middle" class="dg-label">Onion</text>
+  <text x="320" y="34" text-anchor="middle" class="dg-muted">Palermo, 2008</text>
+  <circle cx="320" cy="150" r="85" class="dg-box" />
+  <circle cx="320" cy="150" r="60" class="dg-soft" />
+  <circle cx="320" cy="150" r="34" class="dg-core" />
+  <text x="320" y="82" text-anchor="middle" class="dg-muted">UI, database</text>
+  <text x="320" y="108" text-anchor="middle" class="dg-muted">interfaces</text>
+  <text x="320" y="147" text-anchor="middle" class="dg-muted">domain</text>
+  <text x="320" y="161" text-anchor="middle" class="dg-muted">model</text>
+  <path d="M 384 214 L 346 176" class="dg-line-accent" marker-end="url(#d8-arrow)" />
+
+  <text x="535" y="18" text-anchor="middle" class="dg-label">Clean</text>
+  <text x="535" y="34" text-anchor="middle" class="dg-muted">Martin, 2012</text>
+  <circle cx="535" cy="150" r="85" class="dg-box" />
+  <circle cx="535" cy="150" r="66" class="dg-soft" />
+  <circle cx="535" cy="150" r="47" class="dg-box" />
+  <circle cx="535" cy="150" r="28" class="dg-core" />
+  <text x="535" y="79" text-anchor="middle" class="dg-muted">frameworks</text>
+  <text x="535" y="98" text-anchor="middle" class="dg-muted">adapters</text>
+  <text x="535" y="117" text-anchor="middle" class="dg-muted">use cases</text>
+  <text x="535" y="154" text-anchor="middle" class="dg-muted">entities</text>
+  <path d="M 599 214 L 558 173" class="dg-line-accent" marker-end="url(#d8-arrow)" />
+
+  <text x="320" y="256" text-anchor="middle" class="dg-muted">an arrow: depends on</text>
+</svg>
+<figcaption>These are three drawings of one idea. The hexagonal architecture has the application inside, and HTTP, the database and the mail outside. The Onion Architecture has the domain model in the centre, a ring of interfaces around it, and the UI and the database at the edge. The Clean Architecture has four circles, from the centre: entities, use cases, interface adapters, and frameworks and drivers. In all three, the dependencies point to the centre.</figcaption>
+</figure>
+<div class="table-scroll">
+<table>
+  <tr><th>Name</th><th>By</th><th>Its drawing</th><th>What it prescribes</th></tr>
+  <tr><td>Hexagonal architecture, also called ports and adapters</td><td>Alistair Cockburn, 2005</td><td>A hexagon</td><td>Only an inside and an outside. Cockburn calls the inside the application: it holds the business logic. The application talks to the outside through ports, interfaces that the business logic owns (Part 6), with one adapter per technology.</td></tr>
+  <tr><td><strong>Onion Architecture</strong></td><td>Jeffrey Palermo, 2008</td><td>Rings</td><td>The domain model in the centre, a ring of interfaces around it, such as the repository interfaces, and the UI, the infrastructure and the tests at the edge. Its rule: "all coupling is toward the center."</td></tr>
+  <tr><td><strong>Clean Architecture</strong></td><td>Robert C. Martin, 2012</td><td>Four circles</td><td>From the centre: entities, use cases, interface adapters such as the controllers, and frameworks and drivers. Frameworks and drivers are the technical tools around the app, such as the database and the web framework. Its rule, the <strong>Dependency Rule</strong>: "source code dependencies can only point inwards."</td></tr>
+</table>
+</div>
+<p>The table uses four words that need a short explanation: coupling, domain model, use case and entity. Coupling is how much one piece of code depends on another. The domain model is the set of classes that stand for the business. In the webshop of <a href="06-dependency-inversion.html">Part 6</a>, that is one record, <code>Order</code>. Placing an order is a use case: one thing that a user does with the app.</p>
+<p>The entities in the centre of the Clean drawing are the objects of the business, such as the record <code>Order</code>. They are not JPA entities, such as <code>OrderJpaEntity</code>. A JPA entity stands for a table, and its class carries JPA's annotations, as <code>OrderJpaEntity</code> does. So by the Dependency Rule, a JPA entity belongs at the edge, with the database.</p>
+<p>The table's last column says what each architecture prescribes. The hexagonal architecture prescribes the least: it only separates the inside from the outside. The Onion and the Clean Architecture also divide the inside into rings.</p>
+<p>The six sides of the hexagon mean nothing. Cockburn: "The hexagon is not a hexagon because the number six is important". The shape only gives room to draw the ports and adapters around the application.</p>
+<p>And the four circles are no law either. Martin: "There's no rule that says you must always have just these four." What always holds is the direction of the dependencies.</p>
+<p>Martin himself puts the three in one group. His article on the Clean Architecture names the hexagonal and the onion architecture among similar ideas. It says: "They all have the same objective, which is the separation of concerns."</p>
+<p>A concern is one kind of work that the code deals with. The article goes on: "They all achieve this separation by dividing the software into layers." In the webshop, the 10% rule sits apart from the JPA code and the mail code.</p>
+<p>"Domain-centric architecture" is the label that these pages use for the family. It is not a standard term: none of the three articles uses it.</p>
+
+<h2>Which one is the webshop?</h2>
+<p>The webshop of Part 6 uses the hexagonal names, port and adapter. Its packages are called <code>adapter.in.web</code>, <code>application.port.out</code> and <code>adapter.out.persistence</code>. <a href="06-dependency-inversion.html">Part 6</a> says what <code>in</code> and <code>out</code> mean.</p>
+<p>The webshop also has a package <code>domain</code> for the record <code>Order</code>. That package is like the centre of the other two drawings: the domain model of the Onion Architecture and the entities of the Clean Architecture. In the hexagonal drawing, it is a part of the inside, the application.</p>
+<p>Its package names follow a book by Tom Hombergs, "Get Your Hands Dirty on Clean Architecture". That book has "Clean" in its title, and builds its app in the hexagonal style. So the names mix, and the rule stays the same.</p>
+
+<h2>Which name will you meet?</h2>
+<p>That depends on the language. This table counts the public repositories on GitHub that carry each topic tag, on 9 November 2026. It has two languages: Java, the language of Ticket Drop, and C#, the language of .NET. Other languages were not counted.</p>
+<div class="table-scroll">
+<table>
+  <tr><th>Topic tag</th><th>Repositories in Java</th><th>Repositories in C#</th></tr>
+  <tr><td><code>clean-architecture</code></td><td>1,500</td><td>4,292</td></tr>
+  <tr><td><code>hexagonal-architecture</code></td><td>1,078</td><td>199</td></tr>
+  <tr><td><code>onion-architecture</code></td><td>54</td><td>531</td></tr>
+</table>
+</div>
+<p>So Java developers say "hexagonal" almost as often as "Clean". .NET developers say "Clean", and almost never "hexagonal". "Onion" is mostly a .NET name.</p>
+<p>The count is a rough signal only: owners choose their own tags, and many of these repositories are tutorials.</p>
+
+<h2>What to do with the names</h2>
+<p>Do not argue about the name. Ask for the rule: which way do the dependencies point, and what may the business logic import?</p>
+
+<h2>Traps</h2>
+<ul>
+  <li>If a developer says "ports and adapters" for the whole family, listeners get confused: it is the second name of the hexagonal architecture only.</li>
+  <li>If a team argues about which of the three it "really" has, it argues about drawings. The rule is the same in all three.</li>
+  <li>If a team builds all four circles of the Clean drawing for a small app, every request passes four layers, for one business rule (<a href="09-the-choice.html">Part 9</a>).</li>
+</ul>
+
+<dl class="terms">
+  <dt>Onion Architecture</dt>
+  <dd>Jeffrey Palermo's domain-centric architecture (2008), drawn as rings: the domain model in the centre, the infrastructure at the edge, and all coupling towards the centre.</dd>
+  <dt>Clean Architecture</dt>
+  <dd>Robert C. Martin's domain-centric architecture (2012), drawn as four circles: entities, use cases, interface adapters, frameworks and drivers.</dd>
+  <dt>Dependency Rule</dt>
+  <dd>The rule of the Clean Architecture: source code dependencies point only inwards, to the business logic.</dd>
+</dl>
+
+
+
+<details>
+  <summary>FAQ (1 question)</summary>
+  <p><strong>Does the onion build on the hexagon?</strong> Palermo does not say so. He writes that the two "share the following premise: Externalize infrastructure and write adapter code so that the infrastructure does not become tightly coupled."</p>
+</details>
+
+<h2>Check yourself</h2>
+<div id="quiz"></div>
+<p>Primary source: <a href="https://blog.cleancoder.com/uncle-bob/2012/08/13/the-clean-architecture.html">Robert C. Martin, The Clean Architecture</a>. It is one page: it lists the hexagonal and the onion architecture among similar ideas, and it states the Dependency Rule.</p>
+
+<hr>
+<footer class="lesson-footer">
+  <p>Previous: <a href="06-dependency-inversion.html">Dependency inversion, turn one arrow around</a>. Next: <a href="08-testing-the-business-logic.html">Testing the business logic, a mock against a fake</a>. <a href="index.html">All parts of level 0</a>.</p>
+</footer>
+</main>
+<script src="../assets/quiz.js"></script>
+<script>
+renderQuiz('quiz', [
+  {
+    q: 'What do the Hexagonal, Onion and Clean Architecture have in common?',
+    options: [
+      'Every class gets an interface too',
+      'The database sits in the centre',
+      'Dependencies point to the business logic',
+    ],
+    correct: 2,
+    explain: 'In all three, the business logic is in the centre and depends on nothing technical. The database is at the edge. None of them asks for an interface in front of every class.',
+  },
+  {
+    q: 'Which of the three architectures prescribes the least?',
+    options: [
+      'Clean: it has the fewest moving parts',
+      'Hexagonal: only an inside and an outside',
+      'Onion: its rings are only a drawing',
+    ],
+    correct: 1,
+    explain: 'The hexagonal architecture only separates the inside from the outside, with ports and adapters between them. The Onion and the Clean Architecture also divide the inside into rings or circles, so they prescribe more. The name "Clean" says nothing about how much that architecture prescribes.',
+  },
+  {
+    q: 'In the drawing of the Clean Architecture, the entities sit in the centre. A class with JPA\'s annotation @Entity stands for a database table. Where does that class belong?',
+    options: [
+      'In the centre: it is an entity',
+      'In both: one class serves both jobs',
+      'At the edge: it belongs to JPA',
+    ],
+    correct: 2,
+    explain: 'The entities of the Clean drawing are the objects of the business, such as the record Order. A JPA entity stands for a table, and its class carries JPA\'s annotations. So by the Dependency Rule it belongs at the edge, with the database. One class for both jobs would put JPA in the centre.',
+  },
+  {
+    q: 'A team builds all four circles of the Clean drawing for a small app with one business rule. What does Martin\'s article say about the number of circles?',
+    options: [
+      'Four circles are no law: the direction counts',
+      'Four are required: fewer would break the rule',
+      'Four fit every app, also a small one',
+    ],
+    correct: 0,
+    explain: 'Martin writes: "There\'s no rule that says you must always have just these four." So the number of circles is not fixed. What always holds is the direction of the dependencies: they point inwards. In a small app with four circles, every request passes four layers, though the app has only one business rule.',
+  },
+  {
+    q: 'Two colleagues argue: is our app "hexagonal" or "Clean Architecture"? What does this part advise?',
+    options: [
+      'Count the layers: four means Clean',
+      'Ask which way the dependencies point',
+      'Check the names of the packages',
+    ],
+    correct: 1,
+    explain: 'Do not argue about the name: ask for the rule. Which way do the dependencies point, and what may the business logic import? The number of layers is no law. And package names mix: the webshop uses the hexagonal names, and follows a book with "Clean" in its title.',
+  },
+  {
+    q: 'What is "ports and adapters" another name for?',
+    options: [
+      'The whole domain-centric family',
+      'The Clean Architecture only',
+      'The hexagonal architecture only',
+    ],
+    correct: 2,
+    explain: '"Ports and adapters" is the second name of the hexagonal architecture, and of that one only. A developer who says it for the whole family confuses the listeners. The Clean Architecture has words of its own: four circles, and the Dependency Rule.',
+  },
+  {
+    q: 'A colleague knows the hexagonal architecture well, but has never heard the words "domain-centric architecture". What does that tell you?',
+    options: [
+      'Little: the label is no standard term',
+      'Much: every architect should know the term',
+      'Much: the three articles all use it',
+    ],
+    correct: 0,
+    explain: '"Domain-centric architecture" is a label for this family, and no standard term. None of the three articles uses it. So a developer can know all three architectures and still not know the label.',
+  },
+  {
+    q: 'In the Onion Architecture, where do the repository interfaces sit?',
+    options: [
+      'At the edge, with the database code',
+      'In the ring around the domain model',
+      'In the centre, inside the domain model',
+    ],
+    correct: 1,
+    explain: 'The Onion Architecture has the domain model in the centre, and a ring of interfaces around it, such as the repository interfaces. The code that implements them sits at the edge, with the infrastructure. So the inside owns the interface and the edge implements it, as with the ports and adapters of Part 6.',
+  },
+  {
+    q: 'By the GitHub counts of this part, which name for the family will you meet most often in Java projects?',
+    options: [
+      'Clean, with hexagonal close behind it',
+      'Onion, the name of the rings',
+      'Hexagonal only: Clean is for .NET',
+    ],
+    correct: 0,
+    explain: 'In the count, 1,500 Java repositories carry the tag clean-architecture, and 1,078 the tag hexagonal-architecture. So a Java developer meets both names. "Onion" is mostly a .NET name: only 54 Java repositories carry it. And "Clean" is not a name of .NET only: it leads in both languages.',
+  },
+]);
+</script>
+</body>
+</html>
