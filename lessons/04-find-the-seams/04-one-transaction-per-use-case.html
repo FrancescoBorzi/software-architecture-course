@@ -1,0 +1,321 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>One transaction per use case, with @Transactional and Unit of Work: Find the Seams, level 4</title>
+<link rel="stylesheet" href="../assets/style.css">
+<link rel="stylesheet" href="../assets/diagrams.css">
+</head>
+<body>
+<main>
+<header class="lesson-header">
+  <p class="kicker">Level 4, Find the Seams &middot; part 4 of 12 &middot; about 20 minutes</p>
+  <h1>One transaction per use case, with @Transactional and Unit of Work</h1>
+</header>
+<p class="steps" data-steps="3">You need this for: step 3 of level 4.</p>
+
+
+<h2>The problem: half a sale</h2>
+<p>The sale of a ticket writes twice. It marks the seat as sold, and it adds an order. If the app stops between the two writes, a seat is sold and no order says to whom.</p>
+<p>A database transaction prevents that: the writes inside it are all kept, or none is (<a href="../01-two-of-everything/03-one-sale.html">Part 3 of level 1</a>). As handed out, Ticket Drop's controller runs the transaction by hand, on one connection to the database:</p>
+<pre><code>try (Connection connection = dataSource.getConnection()) {
+    <mark>connection.setAutoCommit(false);</mark>
+    try {
+        <span class="cm">// ... read the seat, take the payment, UPDATE seats, INSERT INTO orders</span>
+        <mark>connection.commit();</mark>
+        <span class="cm">// ...</span>
+    } catch (Exception e) {
+        <mark>connection.rollback();</mark>
+        <span class="cm">// ...</span>
+    }
+}</code></pre>
+<ul>
+  <li><code>setAutoCommit(false)</code>: starts the transaction. From here on, no write is final.</li>
+  <li><code>commit()</code>: makes all the writes final, at once.</li>
+  <li><code>rollback()</code>: undoes all of them.</li>
+</ul>
+<p>Now say the code has three tiers, with a service for the rules and a repository for each kind of data (<a href="03-inside-a-module.html">Part 3</a>). The SQL then sits in more than one class: say one for the seats, and one for the orders. Who starts the transaction? And how do both classes end up inside the same transaction?</p>
+
+<h2>The idea: the use case is the border</h2>
+<p>The method of the service that runs the whole use case gets the transaction. In Spring, one annotation does that. Here it stands on the method of the web shop of <a href="03-inside-a-module.html">Part 3</a>, in which a customer pays for an order. Say that this use case writes twice too: it marks the order as paid, and it adds an invoice, through a second repository.</p>
+<pre><code><mark>@Transactional</mark>
+public Optional&lt;PaidOrder&gt; complete(long orderId, String customer) {
+    <span class="cm">// ... check the order, take the payment, mark the order paid, add the invoice</span>
+}</code></pre>
+<p>Everything that the method does to the database is now one transaction. When the method returns, Spring commits. When it throws a runtime exception, Spring rolls back. A runtime exception is one that a method may throw without announcing it with <code>throws</code> in its first line, such as <code>IllegalStateException</code>. The traps below name the other kind, the checked exception.</p>
+
+<h2>How it works: a proxy, and a transaction tied to the thread</h2>
+<ol>
+  <li>Spring does not give the controller the real service. It gives it a proxy: an object with the same methods, which stands in front of the real one. Spring's cache annotation <code>@Cacheable</code> works through such a proxy too (<a href="../03-cheap-wins-first/04-caching-in-spring.html">level 3's lesson, Part 4</a>).</li>
+  <li>The controller calls the use case's method on the proxy. The proxy takes a connection, starts a transaction on it, and ties both to the thread that handles this request.</li>
+  <li>The proxy calls the real method. Every class that runs its SQL on this thread through Spring's <code>JdbcTemplate</code> (<a href="03-inside-a-module.html">Part 3</a>) gets that same connection: in the web shop, the repository for the orders and the one for the invoices. Neither repository knows about the other.</li>
+  <li>The real method returns or throws. The proxy commits or rolls back, and gives the connection back.</li>
+</ol>
+<p>Spring's reference calls a transaction that is tied to one thread "thread-bound" (<a href="https://docs.spring.io/spring-framework/reference/data-access/transaction/declarative/tx-decl-explained.html">Spring Framework</a>).</p>
+<p>Not every class takes part. A class that asks the <code>DataSource</code> for a connection itself, with <code>dataSource.getConnection()</code>, gets another connection, outside the transaction. Ticket Drop's controller does that, as handed out. Spring's Javadoc says that application code must get its connection through Spring. <code>JdbcTemplate</code> does that by itself: "Spring classes such as <code>JdbcTemplate</code> use this strategy implicitly" (<a href="https://docs.spring.io/spring-framework/docs/current/javadoc-api/org/springframework/jdbc/datasource/DataSourceTransactionManager.html"><code>DataSourceTransactionManager</code></a>, Spring Framework 7.1, read in December 2026).</p>
+<figure class="diagram">
+<svg viewBox="0 0 640 184" role="img" aria-labelledby="d5-title">
+  <title id="d5-title">Ticket Drop's sale as one transaction on one connection. The proxy starts the transaction. Inside it, four steps: read the seat's row, ask the payment provider, mark the seat as sold, add the order. Then the proxy commits. The step that asks the payment provider is marked: a rollback cannot undo it.</title>
+  <defs>
+    <marker id="d5-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" class="dg-arrow" />
+    </marker>
+  </defs>
+  <text x="10" y="20" class="dg-muted">the proxy starts the transaction</text>
+  <text x="630" y="20" text-anchor="end" class="dg-muted">the proxy commits</text>
+  <rect x="10" y="30" width="620" height="92" rx="6" class="dg-soft" />
+  <text x="24" y="50" class="dg-muted">one transaction, on one connection</text>
+
+  <rect x="22" y="62" width="136" height="46" rx="4" class="dg-box" />
+  <text x="90" y="82" text-anchor="middle" class="dg-text">read the seat's row</text>
+  <text x="90" y="99" text-anchor="middle" class="dg-muted">SQL</text>
+  <path d="M 158 85 L 172 85" class="dg-line" marker-end="url(#d5-arrow)" />
+
+  <rect x="174" y="62" width="136" height="46" rx="4" class="dg-box-bad" />
+  <text x="242" y="82" text-anchor="middle" class="dg-text">ask the provider</text>
+  <text x="242" y="99" text-anchor="middle" class="dg-muted">an HTTP call</text>
+  <path d="M 310 85 L 324 85" class="dg-line" marker-end="url(#d5-arrow)" />
+
+  <rect x="326" y="62" width="136" height="46" rx="4" class="dg-box" />
+  <text x="394" y="82" text-anchor="middle" class="dg-text">mark the seat sold</text>
+  <text x="394" y="99" text-anchor="middle" class="dg-muted">SQL</text>
+  <path d="M 462 85 L 476 85" class="dg-line" marker-end="url(#d5-arrow)" />
+
+  <rect x="478" y="62" width="140" height="46" rx="4" class="dg-box" />
+  <text x="548" y="82" text-anchor="middle" class="dg-text">add the order</text>
+  <text x="548" y="99" text-anchor="middle" class="dg-muted">SQL, in another class</text>
+
+  <path d="M 242 150 L 242 112" class="dg-line-bad dg-dashed" />
+  <text x="242" y="168" text-anchor="middle" class="dg-bad">a rollback cannot undo this step</text>
+</svg>
+<figcaption>The picture shows Ticket Drop's sale with such a proxy, its four steps in the order of the app as it was handed out. The sale is one transaction, on one connection: the proxy starts it and commits it. Three of the four steps are SQL: read the seat's row, mark the seat sold, and add the order, whose SQL may sit in another class, such as a repository for the orders. A rollback undoes the writes. It cannot undo the payment, an HTTP call that happened at the payment provider.</figcaption>
+</figure>
+
+<h2>Unit of Work: the pattern behind it</h2>
+<p>The exam's criteria name a pattern here: <strong>Unit of Work</strong>. Martin Fowler: it "maintains a list of objects affected by a business transaction and coordinates the writing out of changes" (<a href="https://martinfowler.com/eaaCatalog/unitOfWork.html">Unit of Work</a>). So a Unit of Work is an object that notes what a use case changed. At the end, it writes all of it in one transaction.</p>
+<p><code>@Transactional</code> alone keeps no such list: the code still runs each statement itself. The table shows the difference.</p>
+<div class="table-scroll">
+<table>
+  <tr><th></th><th>With a Unit of Work</th><th>With <code>@Transactional</code> and plain SQL</th></tr>
+  <tr><td>Who knows what changed</td><td>The Unit of Work: it keeps the list</td><td>Nobody: there is no list</td></tr>
+  <tr><td>When the SQL runs</td><td>At the end, all of it</td><td>At once, statement by statement</td></tr>
+  <tr><td>What makes it all or nothing</td><td>One transaction around the writing</td><td>One transaction around the method</td></tr>
+</table>
+</div>
+<p>In Java, a Unit of Work comes with JPA. JPA is a standard for mapping objects to tables: it gives the annotations and interfaces that the code uses, and no working code. A library does the work. An app that adds Spring Boot's starter for JPA gets the library Hibernate with it (<a href="https://docs.spring.io/spring-boot/reference/data/sql.html">Spring Boot's reference</a>). In PHP, Doctrine has a Unit of Work too: <a href="https://www.doctrine-project.org/projects/doctrine-orm/en/current/reference/unitofwork.html">its class <code>UnitOfWork</code></a>.</p>
+<p>In JPA, the Unit of Work is called the persistence context. It keeps the objects that the code loaded. With JPA, a sale would go like this: the code loads seat B12 as an object, and sets the status of that object to sold. The code runs no <code>UPDATE</code>. When the transaction commits, Hibernate sees that the object changed, and writes the <code>UPDATE</code> itself (<a href="https://docs.hibernate.org/orm/7.0/introduction/html_single/Hibernate_Introduction.html">Hibernate's guide</a>).</p>
+<p>Ticket Drop has no JPA. Each of its SQL statements runs when the code reaches it. So with <code>@Transactional</code> on its use cases, Ticket Drop has the border of a Unit of Work, and not its list. In an exam, say which of the two a piece of code has.</p>
+
+<h2>What one transaction reaches, and what a rollback cannot reach</h2>
+<ul>
+  <li><p><strong>The transaction reaches every class that the use case calls.</strong> Say a repository locks a row when the use case first reads it (level 1). The repository does not end that lock itself: the lock lasts until the transaction of the use case ends.</p>
+  <p>The same holds across two modules of one app (<a href="06-a-modular-monolith.html">Part 6</a>). Say the service of one module calls a class of another module, and that class writes to the database. Its write still commits together with the writes of the first module. That works only while the two modules run in one process, on one database.</p></li>
+  <li><p><strong>A rollback undoes SQL only.</strong> If a write fails after the payment, the database undoes the writes, but the money stays taken (level 1). So the order of the steps matters. If the payment comes before every write, a failed payment leaves nothing to undo. But a write that fails after the payment still leaves the money taken (<a href="../01-two-of-everything/03-one-sale.html">Part 3 of level 1</a> shows both orders).</p></li>
+</ul>
+
+<h2>Traps</h2>
+<ul>
+  <li>If the method with <code>@Transactional</code> is called from another method of the same object, the call does not pass the proxy, and no transaction starts. Spring's reference: such a call "does not lead to an actual transaction at runtime". Nothing fails: each statement just commits on its own.</li>
+  <li>If the method throws a checked exception, Spring commits what was written. A checked exception is one that a Java method must announce with <code>throws</code>, such as <code>IOException</code>. By default, only a runtime exception or an <code>Error</code>, such as <code>OutOfMemoryError</code>, rolls back (<a href="https://docs.spring.io/spring-framework/reference/data-access/transaction/declarative/rolling-back.html">Spring's reference</a>).</li>
+  <li>If the method catches an exception from a call to another system, such as the payment provider, and then returns normally, the proxy sees a normal return. It commits what the method wrote before that call.</li>
+  <li>If <code>@Transactional</code> stands on each method of the repositories and not on the use case, every statement is a transaction of its own again. In Ticket Drop, the seat can then be sold while the order is missing.</li>
+</ul>
+
+<dl class="terms">
+  <dt>@Transactional</dt>
+  <dd>Spring's annotation that runs a method inside one database transaction: a commit when the method returns, a rollback when it throws a runtime exception.</dd>
+  <dt>Unit of Work</dt>
+  <dd>An object that notes what a use case changed and writes it all in one transaction, as JPA's persistence context does. With plain SQL, as in Ticket Drop, nothing keeps that list: the <code>@Transactional</code> use case gives only the border.</dd>
+</dl>
+
+
+
+<details>
+  <summary>FAQ (2 questions)</summary>
+  <p><strong>In Laravel, what makes a use case one transaction?</strong> The call <code>DB::transaction(…)</code>. It takes the use case as a function, and runs that function in one transaction. Laravel's docs: "If an exception is thrown within the transaction closure, the transaction will automatically be rolled back" (<a href="https://laravel.com/docs/12.x/database#database-transactions">Database</a>). If the function ends normally, Laravel commits.</p>
+  <p><strong>Why is the payment inside the transaction, if a rollback cannot undo it?</strong> Because of the guard against a double click (<a href="../01-two-of-everything/03-one-sale.html">Part 3 of level 1</a>). That guard is a lock on the seat's row, and Postgres frees the lock when the transaction ends. The visitor who holds the seat may click "pay" twice. The second click must still find the lock while the provider is asked for the first one. Then it waits, and finds the seat sold when its turn comes.</p>
+  <p>The price: for as long as the provider takes, the sale keeps a connection and the lock on the seat's row. <a href="../03-cheap-wins-first/12-what-caches-and-a-replica-cannot-scale.html">Part 12 of level 3's lesson</a> shows what that costs under load.</p>
+</details>
+
+<div class="callout">
+  <span class="label">Exam</span>
+  <p><strong>Data Persistence &amp; Repository Pattern.</strong> Good: "Handles complex transactions and Unit of Work patterns within the repository/service layer to ensure data consistency." For this part, that means three questions. Where is the border of the transaction, and why there? What can a rollback not undo? And what does a Unit of Work add to a transaction?</p>
+</div>
+
+<h2>Check yourself</h2>
+<div id="quiz"></div>
+<p>Primary source: <a href="https://docs.spring.io/spring-framework/reference/data-access/transaction/declarative/annotations.html">Spring Framework reference, Using @Transactional</a>. Read the note on proxy mode and self-invocation.</p>
+
+<hr>
+<footer class="lesson-footer">
+  <p>Previous: <a href="03-inside-a-module.html">Inside a module, three tiers with a repository and DTOs</a>. Next: <a href="05-ports-and-adapters.html">Ports and adapters, the rules do not know the technology</a>. <a href="index.html">All parts of level 4</a>.</p>
+</footer>
+</main>
+<script src="../assets/quiz.js"></script>
+<script>
+renderQuiz('quiz', [
+  {
+    q: 'Paying for an order writes to two tables, through two repositories. Where does @Transactional go?',
+    options: [
+      'On the class that opens the database pool',
+      'On each write method of the two repositories',
+      'On the service method that runs both writes',
+    ],
+    correct: 2,
+    explain: 'The use case is the border: both writes must be kept, or neither. On the repositories\' methods, each write would be a transaction of its own, and the first could be kept while the second fails.',
+  },
+  {
+    q: 'Two repositories run SQL inside one @Transactional method. How do they end up in the same transaction?',
+    options: [
+      'Postgres merges their two transactions at commit',
+      'The repositories pass a connection between them',
+      'Spring ties one connection to the thread',
+    ],
+    correct: 2,
+    explain: 'The proxy takes a connection, starts a transaction on it and ties both to the thread of the request. Every class that runs its SQL through JdbcTemplate on that thread gets the same connection from Spring. The repositories do not know about each other, and Postgres never merges two transactions.',
+  },
+  {
+    q: 'A @Transactional method throws an IllegalStateException, a runtime exception, after its first write. What does Spring do by default?',
+    options: [
+      'It commits the first write',
+      'It rolls the write back',
+      'It retries the whole method',
+    ],
+    correct: 1,
+    explain: 'A runtime exception means a rollback, and a normal return means a commit. Spring never runs the method a second time by itself.',
+  },
+  {
+    q: 'A service method has @Transactional and runs plain SQL through JdbcTemplate. Who keeps the list of what changed?',
+    options: [
+      'Postgres: it replays the list at commit',
+      'Spring: its proxy notes every changed row',
+      'Nobody: every statement simply runs at once',
+    ],
+    correct: 2,
+    explain: 'A Unit of Work keeps such a list and writes it at the end. Plain SQL has no list: each statement runs when the code reaches it. The annotation only gives the border: one commit, or one rollback.',
+  },
+  {
+    q: 'With JPA, the code loads an object and changes one of its fields. It never calls an update. What happens at commit?',
+    options: [
+      'The commit fails without an UPDATE',
+      'Hibernate writes the UPDATE by itself',
+      'Nothing: the change stays in memory',
+    ],
+    correct: 1,
+    explain: 'JPA\'s Unit of Work, the persistence context, keeps the objects that the code loaded. At commit, Hibernate sees which of them changed, and writes the SQL for them itself.',
+  },
+  {
+    q: 'A web shop takes a payment, and then its write of the order fails. The transaction rolls back. What about the money?',
+    options: [
+      'It is given back by the rollback too',
+      'It stays taken: a rollback undoes SQL only',
+      'It was never taken until the commit happened',
+    ],
+    correct: 1,
+    explain: 'The payment happened at the payment provider, in another company\'s system. A rollback in the shop\'s database does not reach it. So the order of the steps matters, and the app needs a way out for this case.',
+  },
+  {
+    q: 'A method without @Transactional calls a method with @Transactional on the same object. What happens?',
+    options: [
+      'No transaction starts: the proxy is skipped',
+      'One transaction starts, as for any caller',
+      'Spring throws an exception at that call',
+    ],
+    correct: 0,
+    explain: 'The annotation works through the proxy that stands in front of the object. A call from inside the object does not pass the proxy. Nothing fails: each statement just commits on its own.',
+  },
+  {
+    q: 'A @Transactional method throws an IOException, a checked exception, after its first write. What does Spring do by default?',
+    options: [
+      'It commits the first write',
+      'It rolls the write back',
+      'It retries the whole method',
+    ],
+    correct: 0,
+    explain: 'By default, only a runtime exception or an Error rolls back. A checked exception leads to a commit of what was written so far.',
+  },
+  {
+    q: 'A @Transactional method writes a row, and then calls the payment provider, which throws. The method catches that exception, logs it, and returns. What is in the database?',
+    options: [
+      'The row, marked failed by Spring',
+      'The row: the proxy commits it',
+      'Nothing: the proxy saw the exception',
+    ],
+    correct: 1,
+    explain: 'The method caught the exception itself, so the proxy never sees it. It sees a normal return, and commits what the method wrote before the call. Only an exception that leaves the method leads to a rollback, and Spring marks no rows.',
+  },
+  {
+    q: 'In a web shop, orders.markPaid and invoices.add each get @Transactional, and the use case\'s method gets none. The insert of the invoice fails. What is in the database?',
+    options: [
+      'The order is paid, with no invoice',
+      'The invoice alone: inserts always commit first',
+      'Nothing: both writes are rolled back together',
+    ],
+    correct: 0,
+    explain: 'Each write then runs in a transaction of its own, and commits on its own. The order was already committed as paid when the insert failed. Only a transaction around the whole use case makes the two writes one unit.',
+  },
+  {
+    q: 'A service in one module calls a class of another module inside its transaction. Both run in one app, on one database. Do the two sets of writes commit together?',
+    options: [
+      'No: each module gets its own transaction',
+      'Yes: one thread, one connection, one transaction',
+      'Only if both use the same repository',
+    ],
+    correct: 1,
+    explain: 'The transaction is tied to the thread, and every class that runs its SQL through JdbcTemplate on that thread gets the same connection. A module border does not change that. It works only while both modules run in one process, on one database.',
+  },
+  {
+    q: 'Why does a sale keep its transaction open while the payment provider is asked?',
+    options: [
+      'The row lock must last that long',
+      'A rollback can then undo the payment',
+      'The provider needs the database connection too',
+    ],
+    correct: 0,
+    explain: 'The guard against a double click is a lock on the seat\'s row, and Postgres frees it when the transaction ends. So the transaction must stay open until the payment is done. No rollback undoes a payment, and the provider never sees the database.',
+  },
+  {
+    q: 'A sale keeps its transaction open while it waits for the payment provider. What does the sale hold all that time?',
+    options: [
+      'Every connection of the whole pool together',
+      'Only memory, until the provider has responded',
+      'A database connection and a row lock',
+    ],
+    correct: 2,
+    explain: 'The transaction lives on one connection, and its lock on the seat\'s row lasts until the transaction ends. So a slow provider keeps both busy. That is the price of the guard against a double click.',
+  },
+  {
+    q: 'Ticket Drop runs plain SQL, with @Transactional on a use case. In the words of the exam\'s criteria, what does it have?',
+    options: [
+      'The border of a Unit of Work, not its list',
+      'A full Unit of Work, with a border and list',
+      'Neither one: plain SQL can never have such a border',
+    ],
+    correct: 0,
+    explain: 'The annotation makes the use case one transaction: that is the border. But nothing notes which objects changed: each statement runs when the code reaches it. A list comes with a library such as Hibernate.',
+  },
+  {
+    q: 'A use case takes a payment and writes two rows. Which order of its steps leaves nothing to undo when the payment fails?',
+    options: [
+      'Any order: a rollback undoes all',
+      'The payment first, then every write',
+      'Every write first, then the payment',
+    ],
+    correct: 1,
+    explain: 'With the payment before every write, a failed payment finds nothing written. With the writes first, the rollback has to undo them. It can do that, but no rollback undoes a payment: a write that fails after the payment still leaves the money taken.',
+  },
+  {
+    q: 'Inside a @Transactional method, a class asks the DataSource for a connection itself, and writes a row on it. The method then throws. What happens to that row?',
+    options: [
+      'It stays, since another connection wrote it',
+      'It was never written: Spring blocks it',
+      'It is rolled back with the rest',
+    ],
+    correct: 0,
+    explain: 'Only a class that gets its connection through Spring takes part in the proxy\'s transaction, as JdbcTemplate does by itself. A connection that a class asks for itself is another one, outside that transaction. The rollback does not reach what was written on it.',
+  },
+]);
+</script>
+</body>
+</html>

@@ -1,0 +1,429 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Inside a module, three tiers with a repository and DTOs: Find the Seams, level 4</title>
+<link rel="stylesheet" href="../assets/style.css">
+<link rel="stylesheet" href="../assets/diagrams.css">
+</head>
+<body>
+<main>
+<header class="lesson-header">
+  <p class="kicker">Level 4, Find the Seams &middot; part 3 of 12 &middot; about 29 minutes</p>
+  <h1>Inside a module, three tiers with a repository and DTOs</h1>
+</header>
+<p class="steps" data-steps="3">You need this for: step 3 of level 4.</p>
+
+
+<h2>The problem: one method does three jobs</h2>
+<p>This is how Ticket Drop takes a payment in the app as it was handed out. One method of its controller does everything. Here it is, cut down to four of its lines. Your own version may differ a little after levels 1 to 3:</p>
+<pre><code>public ResponseEntity&lt;Map&lt;String, Object&gt;&gt; checkout(… HttpSession session) {
+    String user = (String) <mark>session.getAttribute("user")</mark>;
+    <span class="cm">// ...</span>
+        … "<mark>SELECT … FROM seats WHERE id = ?</mark>" …
+        boolean valid = … <mark>user.equals(rs.getString("held_by"))</mark> …;
+        <span class="cm">// ... the payment, UPDATE seats, INSERT INTO orders, commit</span>
+        return <mark>ResponseEntity.ok(Map.of("seatId", seatId, …))</mark>;
+}</code></pre>
+<ul>
+  <li><code>session.getAttribute("user")</code>: reads from the HTTP session who is logged in. That is HTTP work.</li>
+  <li><code>SELECT … FROM seats …</code>: reads the seat's row. That is SQL.</li>
+  <li><code>user.equals(rs.getString("held_by"))</code>: only the person who holds the seat may pay. That is a rule of the business.</li>
+  <li><code>ResponseEntity.ok(…)</code>: builds the HTTP response. <code>ResponseEntity</code> is Spring's type for an HTTP response. That is HTTP work again.</li>
+</ul>
+<p>So three kinds of work sit in one method: HTTP, SQL and a rule of the business. To test the rule alone, a test needs a database and a made-up HTTP session. And to change the SQL, a developer edits the class that also speaks HTTP.</p>
+
+<h2>The idea: three jobs, three classes</h2>
+<p>Each kind of work gets a class of its own, and the three form a stack. This is the <strong>three-tier architecture</strong> of the exam's criteria:</p>
+<div class="table-scroll">
+<table>
+  <tr><th>Tier</th><th>Its job</th><th>In Spring</th><th>Must not hold</th></tr>
+  <tr><td>Presentation</td><td>Reads the HTTP request, asks the tier below, builds the HTTP response</td><td>A controller</td><td>SQL, rules of the business</td></tr>
+  <tr><td>Business</td><td>The steps and the rules of a use case: who may pay, what happens in which order</td><td>A service</td><td>HTTP types, SQL</td></tr>
+  <tr><td>Data</td><td>Stores and loads: the SQL</td><td>A repository</td><td>HTTP types. Rules of the business, unless a team chooses SQL for one ("The choice: where a rule lives", below)</td></tr>
+</table>
+</div>
+<p>A use case is one thing that a user does with the app, from start to end: hold a seat, pay for it.</p>
+<figure class="diagram">
+<svg viewBox="0 0 640 196" role="img" aria-labelledby="d4-title">
+  <title id="d4-title">Three tiers for one use case. The presentation tier, a controller, speaks HTTP and calls the business tier. The business tier, a service, knows the rules and calls the data tier. The data tier, a repository, holds the SQL and talks to Postgres. A crossed arrow from the controller straight to the repository is marked as not allowed, because it skips a tier.</title>
+  <defs>
+    <marker id="d4-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" class="dg-arrow" />
+    </marker>
+    <marker id="d4-bad" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" class="dg-arrow-bad" />
+    </marker>
+  </defs>
+  <path d="M 80 60 C 150 6, 400 6, 470 60" class="dg-line-bad dg-dashed" marker-end="url(#d4-bad)" />
+  <text x="275" y="16" text-anchor="middle" class="dg-bad">not allowed: it skips a tier</text>
+
+  <rect x="10" y="62" width="150" height="78" rx="4" class="dg-box" />
+  <text x="85" y="86" text-anchor="middle" class="dg-label">Presentation</text>
+  <text x="85" y="106" text-anchor="middle" class="dg-text">a controller</text>
+  <text x="85" y="126" text-anchor="middle" class="dg-muted">speaks HTTP</text>
+  <path d="M 160 101 L 198 101" class="dg-line" marker-end="url(#d4-arrow)" />
+
+  <rect x="200" y="62" width="150" height="78" rx="4" class="dg-core" />
+  <text x="275" y="86" text-anchor="middle" class="dg-label">Business</text>
+  <text x="275" y="106" text-anchor="middle" class="dg-text">a service</text>
+  <text x="275" y="126" text-anchor="middle" class="dg-muted">knows the rules</text>
+  <path d="M 350 101 L 388 101" class="dg-line" marker-end="url(#d4-arrow)" />
+
+  <rect x="390" y="62" width="150" height="78" rx="4" class="dg-box" />
+  <text x="465" y="86" text-anchor="middle" class="dg-label">Data</text>
+  <text x="465" y="106" text-anchor="middle" class="dg-text">a repository</text>
+  <text x="465" y="126" text-anchor="middle" class="dg-muted">holds the SQL</text>
+  <path d="M 540 101 L 562 101" class="dg-line" marker-end="url(#d4-arrow)" />
+
+  <rect x="564" y="72" width="70" height="58" rx="10" class="dg-box" />
+  <text x="599" y="106" text-anchor="middle" class="dg-text">Postgres</text>
+
+  <text x="179" y="166" text-anchor="middle" class="dg-muted">calls</text>
+  <text x="369" y="166" text-anchor="middle" class="dg-muted">calls</text>
+</svg>
+<figcaption>A use case, such as the sale of a ticket, passes three tiers. The controller speaks HTTP and calls the service. The service knows the rules and calls the repository. The repository holds the SQL. No tier skips one: the controller never calls the repository itself.</figcaption>
+</figure>
+<p>"Tier" has two meanings. The exam's criteria use it for these three layers of the code. Elsewhere, a tier is a place where a part of a system runs: the browser, the application, the database. Know both meanings. Level 0 showed the same three as the N-layered architecture (<a href="../00-the-foundations/05-n-layered-architecture.html">Part 5 of level 0</a>).</p>
+
+<h2>After: a use case in three classes</h2>
+<p>How Ticket Drop's method is split is your work. So the code below comes from another business, a web shop, where a customer pays for an order. The web shop's controller keeps the HTTP work, and hands the rest to a service, here called <code>OrderManagement</code>:</p>
+<pre><code>@PostMapping("/orders/{orderId}/pay")
+ResponseEntity&lt;PaidOrder&gt; pay(@PathVariable long orderId, HttpSession session) {
+    String customer = (String) session.getAttribute("customer");
+    <span class="cm">// ...</span>
+    Optional&lt;PaidOrder&gt; paid = <mark>orderManagement.complete(orderId, customer)</mark>;
+    if (paid.isEmpty()) {
+        return <mark>ResponseEntity.status(409).build()</mark>;
+    }
+    return ResponseEntity.ok(paid.get());
+}</code></pre>
+<ul>
+  <li><code>session.getAttribute("customer")</code>: the controller reads from the session who is logged in, because reading the session is HTTP work.</li>
+  <li><code>orderManagement.complete(orderId, customer)</code>: the one call into the business tier. It passes plain values: a number and a name. No session and no request go down.</li>
+  <li><code>paid.isEmpty()</code>: the service returned nothing, because this customer may not pay for this order. The controller turns that into the status <code>409 Conflict</code>.</li>
+  <li><code>ResponseEntity.ok(paid.get())</code>: the service returned a <code>PaidOrder</code>, so the controller builds the response <code>200</code> from it.</li>
+</ul>
+<p>The service returns an <code>Optional</code>: Java's box that holds either a value or nothing. Only the controller names a status code.</p>
+<p>An empty <code>Optional</code> is one way to say "not allowed". Another way: the service throws an exception of its own, and the controller turns that exception into the status <code>409</code>. Then the service's method <code>complete</code> returns a plain <code>PaidOrder</code>. But its signature no longer shows that the payment can be refused.</p>
+<p>The empty <code>Optional</code> has a cost too: it does not say why the payment was refused. So the controller can answer with one status only. An exception can carry the reason.</p>
+<p>The service holds the steps of the use case, and nothing about HTTP or SQL:</p>
+<pre><code>@Service
+class OrderManagement {
+    <span class="cm">// ... the constructor takes an OrderRepository and a PaymentProvider</span>
+
+    public Optional&lt;PaidOrder&gt; complete(long orderId, String customer) {
+        Order order = <mark>orders.get(orderId)</mark>;
+        if (<mark>!order.isOpen() || !order.customer().equals(customer)</mark>) {
+            return Optional.empty();
+        }
+        String reference = <mark>paymentProvider.takePayment(order.totalCents(), customer)</mark>;
+        <mark>orders.markPaid(orderId, reference)</mark>;
+        return Optional.of(new PaidOrder(orderId, reference));
+    }
+}</code></pre>
+<ul>
+  <li><code>@Service</code>: tells Spring to make one object of this class, and to hand it to every class that asks for it in its constructor. Spring calls such an object a bean.</li>
+  <li><code>orders.get(orderId)</code>: <code>orders</code> is the repository for the orders, which the service gets in its constructor. The call returns an <code>Order</code>, an object with the order's customer, total and status.</li>
+  <li><code>!order.isOpen() || !order.customer().equals(customer)</code>: the rule of the business. Only an open order can be paid, and only by the customer whose order it is.</li>
+  <li><code>paymentProvider.takePayment(…)</code>: takes the money, through the payment provider, and returns the payment's reference. <code>PaymentProvider</code> is an interface: the class behind it makes the HTTP call (<a href="05-ports-and-adapters.html">Part 5</a>).</li>
+  <li><code>orders.markPaid(orderId, reference)</code>: stores the result. The service says what must be stored, not how.</li>
+</ul>
+<p>Two lines are left out of this method. <a href="04-one-transaction-per-use-case.html">Part 4</a> adds <code>@Transactional</code> above it, and <a href="08-events-inside-the-app.html">Part 8</a> adds a line that announces the completed order.</p>
+<p>Last, the data tier for the orders. An interface says what the business tier can do with the orders, and a class behind it holds the SQL:</p>
+<pre><code>interface <mark>OrderRepository</mark> {
+    long add(Order order);
+    Order get(long orderId);
+    List&lt;Order&gt; ofCustomer(String customer);
+    void markPaid(long orderId, String paymentReference);
+}
+
+@Repository
+class <mark>JdbcOrderRepository implements OrderRepository</mark> {
+    <span class="cm">// ...</span>
+    public void markPaid(long orderId, String paymentReference) {
+        jdbc.update(
+                "<mark>UPDATE orders SET status = 'paid', payment_ref = ? WHERE id = ?</mark>",
+                paymentReference, orderId);
+    }
+}</code></pre>
+<ul>
+  <li><code>interface OrderRepository</code>: the four things that the service does with the orders: add one, get one, list a customer's, mark one as paid. Read each method's name together with the object it is called on: <code>orders.ofCustomer("anna")</code> reads as "the orders of the customer Anna".</li>
+  <li><code>JdbcOrderRepository implements OrderRepository</code>: the class with the SQL. Its field <code>jdbc</code> is a <code>JdbcTemplate</code>, Spring's helper that runs SQL.</li>
+  <li><code>@Repository</code>: works as <code>@Service</code> does. Spring makes one object of the class and hands it out. The FAQ below says what else the annotation does.</li>
+</ul>
+
+<h2>The Repository pattern</h2>
+<p><code>OrderRepository</code> is a <strong>repository</strong>. Martin Fowler's definition: a repository "mediates between the domain and data mapping layers using a collection-like interface for accessing domain objects" (<a href="https://martinfowler.com/eaaCatalog/repository.html">Repository</a>). In plainer words:</p>
+<ul>
+  <li><strong>Collection-like:</strong> its methods read as if the orders were a list in memory: <code>add</code>, <code>get</code>, <code>ofCustomer</code>. No method says <code>insert</code> or <code>select</code>, and none takes or returns a type of JDBC.</li>
+  <li><strong>Domain objects:</strong> it takes and gives objects of the business, here an <code>Order</code>. It does not hand out rows and columns.</li>
+  <li><strong>The storage is hidden:</strong> the service cannot see whether the orders live in Postgres, in a file or in a list. So a second class can take the place of <code>JdbcOrderRepository</code>: one that keeps the orders in a map in memory, for a test (<a href="10-tests-with-in-memory-fakes.html">Part 10</a>).</li>
+</ul>
+<p>Many Spring apps use <a href="https://docs.spring.io/spring-data/commons/reference/repositories/query-methods.html">Spring Data</a>, a library. With it, a developer writes only such an interface. For a method named <code>findByCustomer</code>, Spring Data reads the name and builds the query that filters on the customer. It also makes the class behind the interface. Ticket Drop runs plain SQL, so a class such as <code>JdbcOrderRepository</code> is written by hand there. The pattern is the same.</p>
+<p>If you know Angular: a repository is like a service that hides <code>HttpClient</code> behind methods such as <code>ofCustomer(name)</code>. In PHP, <a href="https://www.doctrine-project.org/projects/doctrine-orm/en/current/reference/working-with-objects.html">Doctrine's repositories</a> play this part.</p>
+
+<h2>DTOs: what crosses a border</h2>
+<p>A <strong>DTO</strong>, a data transfer object, is an object with fields and no rules. Its one job is to carry data across a border: from one tier to the next, or from the app to the browser.</p>
+<p>In the web shop's code above, <code>PaidOrder</code> carries the result of a payment from the service to the controller, and from there to the browser. In Java, a <code>record</code> makes such a type in one line. Its fields cannot change once it is made:</p>
+<pre><code>public record PaidOrder(long orderId, String paymentReference) {
+}</code></pre>
+<p>Why not send the row from the database straight to the browser? Then the JSON has the table's column names. A renamed column would change the API. And a new column would show up in every browser, wanted or not. A DTO lists exactly the fields that may cross.</p>
+<p>The price: one more type for each border, and code that fills it. Fowler described the pattern for calls between two processes. Inside one process he warns: "you have to do all the work moving data from your domain or data source layer into the DTOs" (<a href="https://martinfowler.com/bliki/LocalDTO.html">LocalDTO</a>). He accepts a DTO where the screen needs the data in another shape than the business's own objects have. The exam's Good level still asks for DTOs between the tiers. So a team that leaves one out should be able to say why.</p>
+
+<h2>Strict layering</h2>
+<p>The exam's Good level asks for one thing more: each tier talks only to the tier directly below it. So the controller never calls the repository and never runs SQL, not even for a simple read. And what the service hands up to the controller is a DTO or a plain value, such as <code>PaidOrder</code>. Between the repository and the service, the business's own objects cross, such as <code>Order</code>. <code>Order</code> is no DTO: it has a rule, <code>isOpen()</code>.</p>
+<p>A quick check is the list of imports at the top of each file. In the web shop's example, the service imports nothing of HTTP: no <code>HttpSession</code>, no <code>ResponseEntity</code>. The controller imports nothing of the database: no <code>JdbcTemplate</code>.</p>
+
+
+<h2>The choice: where a rule lives</h2>
+<p>The table at the top keeps the rules out of the data tier. But a rule can also be written in SQL, and a team may choose that. In the web shop's service above, the rule "only an open order can be paid, and only by its own customer" is two conditions in Java. The same rule can hide in SQL. The repository would then get a method that returns the order only if it is open and belongs to this customer, with both conditions in the <code>WHERE</code> of its SQL. That is a rule of the business in the data tier.</p>
+<ul>
+  <li><strong>Kept in the service:</strong> the repository only returns the order, and the service checks it. The rule is plain Java, which a test can reach without a database (<a href="10-tests-with-in-memory-fakes.html">Part 10</a>).</li>
+  <li><strong>Moved into SQL:</strong> one statement checks the rule and reads the row. The same statement can also lock the row (level 1). But a test that swaps the repository for a list does not run that SQL, so it does not test the rule.</li>
+</ul>
+<p>Ticket Drop has such a rule: only the visitor who holds a seat may pay for it, and only while the hold lasts. As handed out, the app checks that rule in Java, inside the controller. After the split, the rule must live in one of the two tiers below.</p>
+<p>The exam criterion Tier Separation &amp; Logic Distribution asks for this: a team decides for each rule which tier keeps it, and can say why.</p>
+
+<h2>Traps</h2>
+<ul>
+  <li>If a controller checks a rule of the business itself, such as "is this order this customer's own?", every other way into the app skips the check. Other ways in are a timer, a listener that reacts to an event (<a href="08-events-inside-the-app.html">Part 8</a>), and a test.</li>
+  <li>If a service takes an <code>HttpSession</code> or returns a <code>ResponseEntity</code>, the business tier speaks HTTP. Nothing can then use the rule without a made-up HTTP request.</li>
+  <li>If a repository's method takes a piece of SQL or returns a <code>ResultSet</code>, which is the JDBC type for the rows of a result, the SQL leaks upward. The service then depends on the tables again.</li>
+  <li>If a team adds a service whose methods only pass each call on to the repository, it writes and keeps that code for every read, and gains nothing but the strict shape. That can be a fair choice, when the team makes it knowingly.</li>
+</ul>
+
+<dl class="terms">
+  <dt>Three tiers (inside an app)</dt>
+  <dd>Presentation in a controller, business rules in a service, data access in a repository. A tier calls only the one directly below it.
+    <span class="avoid">Also called: layers.</span></dd>
+  <dt>Repository pattern</dt>
+  <dd>An interface that looks like a collection of domain objects (<code>add</code>, <code>get</code>, <code>ofCustomer</code>) and hides how they are stored. For example: <code>OrderRepository</code>, implemented by <code>JdbcOrderRepository</code>.</dd>
+  <dt>DTO (data transfer object)</dt>
+  <dd>An object with fields and no rules that carries data across a border, such as from a tier to the next. For example: the record <code>PaidOrder</code>.</dd>
+</dl>
+
+
+
+<details>
+  <summary>FAQ (2 questions)</summary>
+  <p><strong>Laravel has no repositories. Is my project at work wrong?</strong> No. Laravel's Eloquent fits another pattern, which Martin Fowler calls <a href="https://martinfowler.com/eaaCatalog/activeRecord.html">active record</a>: a model object is one row of a table, and it saves itself, with <code>$order-&gt;save()</code>. Laravel's docs: "Eloquent models allow you to insert, update, and delete records from the table" (<a href="https://laravel.com/docs/12.x/eloquent">Eloquent</a>).</p>
+  <p>Where a framework already gives the code a shape, a team that fights that shape pays more than it gains. The exam asks that you can build a repository, and that you can say what it is for.</p>
+  <p><strong>Must the class with the SQL carry <code>@Repository</code>?</strong> No. Spring's reference: <code>@Repository</code>, <code>@Service</code> and <code>@Controller</code> are "specializations of <code>@Component</code> for more specific use cases (in the persistence, service, and presentation layers, respectively)" (<a href="https://docs.spring.io/spring-framework/reference/core/beans/classpath-scanning.html">Spring Framework</a>). Each one makes the class a bean.</p>
+  <p><code>@Repository</code> does one thing more: it switches on Spring's translation of database exceptions. If a database library such as Hibernate throws an exception of its own inside the class, Spring catches it and throws one of Spring's in its place, a <code>DataAccessException</code>. So a service has to know only Spring's exceptions (<a href="https://docs.spring.io/spring-framework/reference/data-access/dao.html">Spring Framework</a>).</p>
+  <p>The annotation tells a reader which tier the class is in. The pattern itself is in the interface, not in the annotation.</p>
+</details>
+
+<div class="callout">
+  <span class="label">Exam</span>
+  <p><strong>Tier Separation &amp; Logic Distribution.</strong> Sufficient: "Correctly segregates logic into Presentation (Controller), Business (Service), and Data (Repository) layers." Good: "Enforces strict layer isolation where layers only communicate with those immediately adjacent; uses DTOs for data transfer."</p>
+  <p><strong>Data Persistence &amp; Repository Pattern.</strong> Sufficient: "Implements the Repository pattern to provide a collection-like interface for accessing domain objects." Its Good level is about transactions: <a href="04-one-transaction-per-use-case.html">Part 4</a>.</p>
+</div>
+
+<h2>Check yourself</h2>
+<div id="quiz"></div>
+<p>Primary source: <a href="https://martinfowler.com/bliki/PresentationDomainDataLayering.html">Martin Fowler, Presentation Domain Data Layering</a>. He calls the three "presentation", "domain logic" and "data access".</p>
+
+<hr>
+<footer class="lesson-footer">
+  <p>Previous: <a href="02-bounded-contexts-and-the-context-map.html">Bounded contexts and the context map</a>. Next: <a href="04-one-transaction-per-use-case.html">One transaction per use case, with @Transactional and Unit of Work</a>. <a href="index.html">All parts of level 4</a>.</p>
+</footer>
+</main>
+<script src="../assets/quiz.js"></script>
+<script>
+renderQuiz('quiz', [
+  {
+    q: 'One method reads the HTTP session, runs an SQL query and checks who may pay. What does a test of that one rule need?',
+    options: [
+      'A database and a made-up session',
+      'Only the class with the rule',
+      'Nothing but a list in memory',
+    ],
+    correct: 0,
+    explain: 'The class with the rule is the same class that speaks HTTP and runs the SQL. So nothing can be left out or swapped for a list: a test of the rule needs a database, and a made-up HTTP session to call the method with. With a tier for each kind of work, the rule sits in a class that knows neither.',
+  },
+  {
+    q: 'In a three-tier app, which class may name an HTTP status code such as 409?',
+    options: [
+      'The repository',
+      'The service',
+      'The controller',
+    ],
+    correct: 2,
+    explain: 'The status code is part of the HTTP response, and only the presentation tier speaks HTTP. The service returns a result in plain values, and the controller turns that result into a status.',
+  },
+  {
+    q: 'A web shop has the rule "an order above 500 euro needs the approval of a manager". Where does it belong?',
+    options: [
+      'In the presentation tier: a controller',
+      'In the browser, before the request',
+      'In the business tier: a service',
+    ],
+    correct: 2,
+    explain: 'The business tier holds the steps and the rules of a use case. A rule in a controller is skipped by every other way into the app, and a rule in the browser can be skipped by anybody who sends a request by hand.',
+  },
+  {
+    q: 'The exam\'s criteria speak of three tiers. What do they mean by a tier?',
+    options: [
+      'A table in the database',
+      'A layer of the code',
+      'A server in the network',
+    ],
+    correct: 1,
+    explain: 'The criteria use "tier" for the three layers of the code: presentation, business and data. Elsewhere, a tier is a place where a part of a system runs: the browser, the application, the database. Know both meanings.',
+  },
+  {
+    q: 'Which method fits a repository of orders?',
+    options: [
+      'ofCustomer, which takes a customer name',
+      'executeSql, which takes any SQL text',
+      'toResultSet, which gives the JDBC rows',
+    ],
+    correct: 0,
+    explain: 'A repository looks like a collection of domain objects and hides how they are stored. A method that takes SQL, or gives back a JDBC type, shows the storage to the service.',
+  },
+  {
+    q: 'What does a repository hide from the service?',
+    options: [
+      'Which rules the business has for them',
+      'How and where the objects are stored',
+      'Which HTTP requests lead to a call',
+    ],
+    correct: 1,
+    explain: 'The service cannot see whether the objects live in Postgres, in a file or in a list. That is why a second implementation can take the place of the class with the SQL, for example in a test. The rules stay in the service, and HTTP stays in the controller.',
+  },
+  {
+    q: 'With Spring Data, who writes the class behind a repository\'s interface?',
+    options: [
+      'The team, one class per table',
+      'Spring Data, from the method names',
+      'The database, when the app starts',
+    ],
+    correct: 1,
+    explain: 'With Spring Data, a developer writes only the interface. The library reads a method name such as findByCustomer, builds the query, and makes the class. An app that runs plain SQL writes that class by hand. The pattern is the same.',
+  },
+  {
+    q: 'A controller returns the rows of the table orders just as they are. What is the risk?',
+    options: [
+      'The service can no longer be tested',
+      'The repository must then know about HTTP',
+      'A renamed column changes what browsers get',
+    ],
+    correct: 2,
+    explain: 'The JSON then has the table\'s column names, so a change in the table changes the API. A DTO lists exactly the fields that may cross the border, under names that stay.',
+  },
+  {
+    q: 'Inside one process, what does a DTO for every border cost?',
+    options: [
+      'One more query to the database per read',
+      'One more type, and code to fill it',
+      'One more request from the browser per page',
+    ],
+    correct: 1,
+    explain: 'Each border gets a type of its own, and somebody writes the code that moves the data into it. Fowler warns about that work inside one process. A DTO causes no query and no request: it only carries data that the app already has.',
+  },
+  {
+    q: 'A controller runs one simple SELECT itself, "because it is only a read". Which rule does that break?',
+    options: [
+      'The DTO rule: a read needs none',
+      'Data ownership: the controller owns no table',
+      'Strict layering: it skips the business tier',
+    ],
+    correct: 2,
+    explain: 'With strict layering, each tier talks only to the tier directly below it. A controller that runs SQL skips two tiers at once. The exam\'s Good level asks for strict layering, also for a simple read. Data ownership is about which part of the business may change a fact, and a read can need a DTO like any other response.',
+  },
+  {
+    q: 'A rule is checked in the WHERE of a repository\'s SQL. A test puts a list in the place of that repository. What does the test show about the rule?',
+    options: [
+      'Nothing: the list does not run SQL',
+      'Everything: the service still calls the repository',
+      'That the rule holds in the database',
+    ],
+    correct: 0,
+    explain: 'The rule is in the SQL of the real class, and the test replaced that class. So the test never runs the rule, in the database or anywhere else: the service calls the list, which knows no rule. That is the price of keeping a rule in SQL.',
+  },
+  {
+    q: 'A rule moves from the repository\'s SQL into the service. What is gained?',
+    options: [
+      'The database checks the rule itself now',
+      'A plain test can reach the rule',
+      'The controller may now check it too',
+    ],
+    correct: 1,
+    explain: 'In the service, the rule is plain Java, so a test can reach it without a database. What is given up: one SQL statement no longer checks the rule and reads the row at once. The database then no longer checks the rule, and the controller still must not hold it.',
+  },
+  {
+    q: 'A team adds a service whose methods only pass each call on to the repository. What does it gain, and what does it pay?',
+    options: [
+      'Faster reads, at the price of memory',
+      'Testable rules, at the price of speed',
+      'The strict shape, for code to keep',
+    ],
+    correct: 2,
+    explain: 'Each tier then talks only to the tier below it, which is the strict shape. But a method that only passes a call on holds no rule to test, and it makes nothing faster. The team writes and keeps that code for every read.',
+  },
+  {
+    q: 'A service returns an empty Optional when it refuses a payment. What does the controller not learn from that?',
+    options: [
+      'Which customer asked for it',
+      'Why the payment was refused',
+      'That the payment was refused',
+    ],
+    correct: 1,
+    explain: 'An empty Optional says only that there is no result. Whether the order was unknown, already paid or somebody else\'s, it does not say. So the controller can answer with one status only. An exception can carry the reason, at the price of a signature that no longer shows the refusal.',
+  },
+  {
+    q: 'A controller checks "is this order the customer\'s own?" before it calls the service. A nightly job calls the same service. What happens to the rule there?',
+    options: [
+      'Spring runs the controller\'s check there too',
+      'The job skips it, having no controller',
+      'The service checks it again by itself',
+    ],
+    correct: 1,
+    explain: 'The rule lives in the controller, and the job does not pass the controller. So the job runs the use case without the check. Nothing repeats it: the service does not know the rule, and Spring runs a controller only for an HTTP request. A rule in the business tier holds for every way into the app.',
+  },
+  {
+    q: 'A method of a service takes an HttpSession as a parameter. What does that cost?',
+    options: [
+      'Callers without an HTTP request cannot use it',
+      'The repository must then return HTTP types too',
+      'The session is lost after the first call',
+    ],
+    correct: 0,
+    explain: 'The business tier now speaks HTTP. A timer, a listener or a test has no session, so none of them can use the rule without a made-up HTTP request. The session itself is not lost, and the repository is not touched: the cost is in who can call the service.',
+  },
+  {
+    q: 'In Laravel, a model object saves itself with save(). Which pattern is that?',
+    options: [
+      'Data transfer',
+      'Repository pattern',
+      'Active record',
+    ],
+    correct: 2,
+    explain: 'In active record, a model object is one row of a table, and it saves itself. A repository is another pattern: a separate object that looks like a collection and hides the storage. Neither is wrong: a team follows the shape that its framework gives. "Data transfer" is half the name of the DTO, an object that only carries data.',
+  },
+  {
+    q: 'What does @Repository add to a class, beyond making it a bean?',
+    options: [
+      'Translation of database exceptions into Spring\'s',
+      'A transaction around each public method',
+      'A collection-like interface, written by Spring',
+    ],
+    correct: 0,
+    explain: 'Spring catches the exceptions that a database library throws inside the class, and throws its own DataAccessException in their place. The annotation writes no interface and starts no transaction. The pattern itself is in the interface, not in the annotation.',
+  },
+  {
+    q: 'As handed out, Ticket Drop\'s controller checks that only the holder of a seat may pay. After a split into three tiers, where may that rule live?',
+    options: [
+      'In the browser, so the server stays simple',
+      'In the controller only, as it does today',
+      'In the service, or in the repository\'s SQL',
+    ],
+    correct: 2,
+    explain: 'The controller must not hold a rule of the business. The rule can be plain Java in the service, where a test reaches it. Or it can be a condition in the repository\'s SQL, where one statement checks it and reads the row. Which of the two is a choice that a team makes and can explain.',
+  },
+]);
+</script>
+</body>
+</html>

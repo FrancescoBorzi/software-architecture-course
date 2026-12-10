@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Find the Seams, level 4</title>
+<link rel="stylesheet" href="../assets/style.css">
+<link rel="stylesheet" href="../assets/diagrams.css">
+</head>
+<body>
+<main>
+<header class="lesson-header">
+  <p class="kicker">Level 4 &middot; 12 parts &middot; about 290 minutes</p>
+  <h1>Find the Seams</h1>
+</header>
+<div class="callout">
+  <span class="label">In short</span>
+  <ul>
+    <li><strong>The problem:</strong> in Ticket Drop, the seat rules, the SQL, the cache and the HTTP calls sit mixed in the same few classes. So every change is risky. And the venue now wants to hear of every sale through its box office, an old system with its own names for concerts and seats.</li>
+    <li><p><strong>The ideas:</strong> first, find the borders in the business. A team writes down what happens, and looks where a word such as "seat" changes its meaning.</p>
+      <p>Then each area inside those borders becomes a module in the one app. A module owns its tables and hides its classes. A test checks that no module uses the classes that another module hides.</p>
+      <p>A module can call another module. Or it can announce what happened, as a message called an event, and not know who listens. And one module, made only for this job, talks to the box office. That module translates between the box office's names and Ticket Drop's.</p></li>
+    <li><strong>The price:</strong> the code gets more classes and interfaces. Some facts may be stored twice, because a module may not read another module's tables. One more table notes each event for each module that listens for it, and marks the note as done when that module has handled it. So no event is lost when the app stops. With an event, the box office hears of a sale a moment after the sale. An event that failed is tried again, so the box office could hear of one sale twice: the app must take care that it never does.</li>
+  </ul>
+</div>
+
+
+
+<h2 id="contents">The twelve parts</h2>
+<p>Each part can be read on its own, in its own sitting. Each ends with a short quiz: answer from memory, and each question locks after your first click.</p>
+<p>Parts 1 and 2 find the borders in the business. Parts 3 to 7 build them in code. Parts 8, 9, 11 and 12 tell the box office about each sale. Part 10 tests a use case without a database or a server.</p>
+<div class="parts">
+<table>
+  <tr><th></th><th>Part</th><th>Minutes</th><th>You need it for</th></tr>
+  <tr><td>1</td><td><a href="01-event-storming.html">Event storming, write down what happens</a></td><td>20</td><td>Step 1</td></tr>
+  <tr><td>2</td><td><a href="02-bounded-contexts-and-the-context-map.html">Bounded contexts and the context map</a></td><td>25</td><td>Step 2</td></tr>
+  <tr><td>3</td><td><a href="03-inside-a-module.html">Inside a module, three tiers with a repository and DTOs</a></td><td>29</td><td>Step 3</td></tr>
+  <tr><td>4</td><td><a href="04-one-transaction-per-use-case.html">One transaction per use case, with @Transactional and Unit of Work</a></td><td>20</td><td>Step 3</td></tr>
+  <tr><td>5</td><td><a href="05-ports-and-adapters.html">Ports and adapters, the rules do not know the technology</a></td><td>16</td><td>Step 3</td></tr>
+  <tr><td>6</td><td><a href="06-a-modular-monolith.html">A modular monolith, with a public API and a test for the borders</a></td><td>25</td><td>Step 3</td></tr>
+  <tr><td>7</td><td><a href="07-one-owner-per-table.html">One owner per table</a></td><td>25</td><td>Step 3</td></tr>
+  <tr><td>8</td><td><a href="08-events-inside-the-app.html">Events inside the app, say what happened and do not call</a></td><td>23</td><td>Step 4</td></tr>
+  <tr><td>9</td><td><a href="09-an-event-that-survives-a-crash.html">An event that survives a crash, the registry and the outbox</a></td><td>24</td><td>Step 4</td></tr>
+  <tr><td>10</td><td><a href="10-tests-with-in-memory-fakes.html">Tests with in-memory fakes, a use case without database or server</a></td><td>29</td><td>Step 5</td></tr>
+  <tr><td>11</td><td><a href="11-an-anti-corruption-layer.html">An anti-corruption layer, SOAP stays in one module</a></td><td>26</td><td>Step 6</td></tr>
+  <tr><td>12</td><td><a href="12-exactly-once.html">Exactly once, a listener that drops repeats</a></td><td>28</td><td>Step 6</td></tr>
+</table>
+<ul>
+  <li>Step 1: <a href="01-event-storming.html">Event storming, write down what happens</a></li>
+  <li>Step 2: <a href="02-bounded-contexts-and-the-context-map.html">Bounded contexts and the context map</a></li>
+  <li>Step 3: <a href="03-inside-a-module.html">Inside a module, three tiers with a repository and DTOs</a>; <a href="04-one-transaction-per-use-case.html">One transaction per use case, with @Transactional and Unit of Work</a>; <a href="05-ports-and-adapters.html">Ports and adapters, the rules do not know the technology</a>; <a href="06-a-modular-monolith.html">A modular monolith, with a public API and a test for the borders</a>; <a href="07-one-owner-per-table.html">One owner per table</a></li>
+  <li>Step 4: <a href="08-events-inside-the-app.html">Events inside the app, say what happened and do not call</a>; <a href="09-an-event-that-survives-a-crash.html">An event that survives a crash, the registry and the outbox</a></li>
+  <li>Step 5: <a href="10-tests-with-in-memory-fakes.html">Tests with in-memory fakes, a use case without database or server</a></li>
+  <li>Step 6: <a href="11-an-anti-corruption-layer.html">An anti-corruption layer, SOAP stays in one module</a>; <a href="12-exactly-once.html">Exactly once, a listener that drops repeats</a></li>
+</ul>
+</div>
+
+<p>Ticket Drop's own modules are yours to find (<a href="02-bounded-contexts-and-the-context-map.html">Part 2</a>). So the picture shows what this level builds on another business: a web shop. The code that the parts build comes from the same web shop. Ticket Drop's own code appears only as it was handed out.</p>
+<figure class="diagram">
+<svg viewBox="0 0 640 318" role="img" aria-labelledby="d0-title">
+  <title id="d0-title">One way to cut a web shop: one app with five modules. Order calls inventory, catalogue and payments. Order announces the event OrderCompleted, and the module shipping listens. Payments calls the payment provider, and shipping calls the carrier's system with SOAP. The module shipping and the event were added last.</title>
+  <defs>
+    <marker id="d0-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" class="dg-arrow" />
+    </marker>
+  </defs>
+  <rect x="6" y="8" width="476" height="262" rx="6" class="dg-soft" />
+  <text x="20" y="28" class="dg-muted">A web shop: one app, five modules</text>
+
+  <rect x="20" y="44" width="130" height="50" rx="4" class="dg-box" />
+  <text x="85" y="65" text-anchor="middle" class="dg-label">inventory</text>
+  <text x="85" y="83" text-anchor="middle" class="dg-muted">the stock</text>
+
+  <rect x="180" y="122" width="140" height="56" rx="4" class="dg-box" />
+  <text x="250" y="146" text-anchor="middle" class="dg-label">order</text>
+  <text x="250" y="165" text-anchor="middle" class="dg-muted">baskets and orders</text>
+
+  <rect x="344" y="44" width="126" height="50" rx="4" class="dg-box" />
+  <text x="407" y="65" text-anchor="middle" class="dg-label">catalogue</text>
+  <text x="407" y="83" text-anchor="middle" class="dg-muted">products and prices</text>
+
+  <rect x="344" y="125" width="126" height="50" rx="4" class="dg-box" />
+  <text x="407" y="146" text-anchor="middle" class="dg-label">payments</text>
+  <text x="407" y="164" text-anchor="middle" class="dg-muted">takes the money</text>
+
+  <rect x="344" y="206" width="126" height="50" rx="4" class="dg-core" />
+  <text x="407" y="227" text-anchor="middle" class="dg-good">+ shipping</text>
+  <text x="407" y="245" text-anchor="middle" class="dg-muted">speaks SOAP</text>
+
+  <path d="M 196 122 L 138 96" class="dg-line" marker-end="url(#d0-arrow)" />
+  <path d="M 304 122 L 352 96" class="dg-line" marker-end="url(#d0-arrow)" />
+  <path d="M 320 150 L 342 150" class="dg-line" marker-end="url(#d0-arrow)" />
+  <path d="M 304 178 L 352 204" class="dg-line dg-dashed" marker-end="url(#d0-arrow)" />
+  <text x="250" y="204" text-anchor="middle" class="dg-good">+ OrderCompleted</text>
+
+  <rect x="508" y="125" width="126" height="50" rx="10" class="dg-box" />
+  <text x="571" y="146" text-anchor="middle" class="dg-label">Payment provider</text>
+  <text x="571" y="164" text-anchor="middle" class="dg-muted">outside the app</text>
+  <path d="M 470 150 L 506 150" class="dg-line" marker-end="url(#d0-arrow)" />
+
+  <rect x="508" y="206" width="126" height="50" rx="10" class="dg-box" />
+  <text x="571" y="227" text-anchor="middle" class="dg-label">Carrier</text>
+  <text x="571" y="245" text-anchor="middle" class="dg-muted">another company</text>
+  <path d="M 470 231 L 506 231" class="dg-line" marker-end="url(#d0-arrow)" />
+
+  <path d="M 12 296 L 44 296" class="dg-line" marker-end="url(#d0-arrow)" />
+  <text x="52" y="300" class="dg-muted">a call: asks, and waits</text>
+  <path d="M 212 296 L 244 296" class="dg-line dg-dashed" marker-end="url(#d0-arrow)" />
+  <text x="252" y="300" class="dg-muted">an event: says what happened</text>
+  <rect x="446" y="290" width="16" height="12" rx="2" class="dg-core" />
+  <text x="468" y="300" class="dg-good">+ added last</text>
+</svg>
+<figcaption>This is one way to cut a web shop into five modules inside one app. The module order calls the modules inventory, catalogue and payments, and waits for each result. One link is an event: order announces each completed order as OrderCompleted, and the module shipping listens. Only that module talks to the carrier, another company that delivers the parcels. Its system speaks SOAP, a protocol in which every message is an XML document (<a href="11-an-anti-corruption-layer.html">Part 11</a>). A plus marks the two things that the shop added last: the module shipping and the event OrderCompleted.</figcaption>
+</figure>
+
+<hr>
+<footer class="lesson-footer">
+  <p>Before: <a href="../03-cheap-wins-first/index.html">level 3, Cheap Wins First</a>. <a href="../index.html">All levels</a>.</p>
+</footer>
+</main>
+</body>
+</html>

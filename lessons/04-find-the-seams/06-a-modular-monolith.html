@@ -1,0 +1,403 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>A modular monolith, with a public API and a test for the borders: Find the Seams, level 4</title>
+<link rel="stylesheet" href="../assets/style.css">
+<link rel="stylesheet" href="../assets/diagrams.css">
+</head>
+<body>
+<main>
+<header class="lesson-header">
+  <p class="kicker">Level 4, Find the Seams &middot; part 6 of 12 &middot; about 25 minutes</p>
+  <h1>A modular monolith, with a public API and a test for the borders</h1>
+</header>
+<p class="steps" data-steps="3">You need this for: step 3 of level 4.</p>
+
+
+<h2>The problem: a package is not a border</h2>
+<p>A package is Java's folder for classes. Say Ticket Drop's code is sorted into packages, one for each bounded context: a part of the system where each word has one meaning (<a href="02-bounded-contexts-and-the-context-map.html">Part 2</a>). The code then looks tidy. But any class marked <code>public</code> can be used from any package. So a class in one package can still call the class with the SQL of another package.</p>
+<p>The NexEd page warns about exactly this: "Moving code into packages is not the same as separating it. If one module uses the inner classes or the tables of another, the borders are a drawing and not a design."</p>
+
+<h2>The idea: one app, modules with checked borders</h2>
+<p>A <strong>modular monolith</strong> is one app that is built, started and deployed as one piece: a monolith. Inside, it is cut into modules. Each module shows the other modules a small public part, its API, and hides the rest. A test checks that no module uses more of another module than its API.</p>
+<p>Such a test checks how the code is built, not what the code does. It is called an <strong>architecture test</strong>.</p>
+<p>Which modules Ticket Drop gets is your work (<a href="02-bounded-contexts-and-the-context-map.html">Part 2</a>). So the picture shows another business: a web shop, with two of its modules. Their names, <code>order</code> and <code>inventory</code>, are the ones in the examples of Spring Modulith's reference documentation. Spring Modulith is the library whose test this part shows.</p>
+<figure class="diagram">
+<svg viewBox="0 0 640 222" role="img" aria-labelledby="d7-title">
+  <title id="d7-title">Two modules of a web shop, in one app. The module order has a public part with the event OrderCompleted, and a hidden part with OrderManagement, OrderController and JdbcOrderRepository. The module inventory has a public part with the interface Stock, and a hidden part with JdbcStock, StockController and RestockJob. An arrow from order to the public interface Stock is allowed. An arrow from order to the hidden class JdbcStock is marked as not allowed.</title>
+  <defs>
+    <marker id="d7-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" class="dg-arrow" />
+    </marker>
+    <marker id="d7-bad" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" class="dg-arrow-bad" />
+    </marker>
+  </defs>
+  <rect x="10" y="10" width="250" height="200" rx="6" class="dg-soft" />
+  <text x="24" y="32" class="dg-label">module order</text>
+  <rect x="24" y="44" width="222" height="56" rx="4" class="dg-core" />
+  <text x="36" y="64" class="dg-good">public: its API</text>
+  <text x="36" y="86" class="dg-mono">OrderCompleted</text>
+  <rect x="24" y="112" width="222" height="86" rx="4" class="dg-box" />
+  <text x="36" y="132" class="dg-muted">hidden: package-private</text>
+  <text x="36" y="152" class="dg-mono">OrderManagement,</text>
+  <text x="36" y="169" class="dg-mono">OrderController,</text>
+  <text x="36" y="186" class="dg-mono">JdbcOrderRepository</text>
+
+  <rect x="380" y="10" width="250" height="200" rx="6" class="dg-soft" />
+  <text x="394" y="32" class="dg-label">module inventory</text>
+  <rect x="394" y="44" width="222" height="56" rx="4" class="dg-core" />
+  <text x="406" y="64" class="dg-good">public: its API</text>
+  <text x="406" y="86" class="dg-mono">Stock</text>
+  <rect x="394" y="112" width="222" height="86" rx="4" class="dg-box" />
+  <text x="406" y="132" class="dg-muted">hidden: package-private</text>
+  <text x="406" y="154" class="dg-mono">JdbcStock, StockController,</text>
+  <text x="406" y="172" class="dg-mono">RestockJob</text>
+
+  <path d="M 246 72 L 392 72" class="dg-line" marker-end="url(#d7-arrow)" />
+  <text x="320" y="62" text-anchor="middle" class="dg-good">allowed</text>
+  <path d="M 246 156 L 392 156" class="dg-line-bad dg-dashed" marker-end="url(#d7-bad)" />
+  <text x="320" y="146" text-anchor="middle" class="dg-bad">not allowed</text>
+</svg>
+<figcaption>Order and inventory are two modules of one app, a web shop. Order may use what inventory makes public, here the interface Stock. Order may not use the classes that inventory hides, such as JdbcStock. Inventory also hides StockController, which handles the warehouse's HTTP requests, and RestockJob, which adds every night what the suppliers delivered. Order makes one type public, the event OrderCompleted, and hides its service, its controller and the class with its SQL.</figcaption>
+</figure>
+<p>What does another module do with these two public parts? In the web shop:</p>
+<ul>
+  <li><p><strong><code>Stock</code></strong> is inventory's interface. It lists what another module may do with the stock. Order uses it when a customer pays: <code>stock.reserve(productId)</code> keeps one of that product apart for the order.</p>
+  <p>Order does not need the classes behind the interface. <code>JdbcStock</code> holds the SQL on the table with the counts. Order only asks for the result: is one kept apart now, or is the product sold out?</p></li>
+  <li><p><strong><code>OrderCompleted</code></strong> is the event that order announces when a customer has paid for an order (<a href="08-events-inside-the-app.html">Part 8</a>). Another module of the shop, shipping, listens for it, and books a parcel. To name the event's type in its listener, shipping must be able to see that type. So the type is public.</p>
+  <p>Shipping needs nothing else of order. <code>OrderManagement</code> is order's service, <code>OrderController</code> handles the HTTP requests, and <code>JdbcOrderRepository</code> stores the orders. Shipping uses none of the three.</p></li>
+</ul>
+<p>Why hide the rest? Because other modules cannot use a hidden class, the module is free to change it. Inventory can rewrite the SQL in <code>JdbcStock</code>, and order's code stays as it is. A public class is the opposite: other modules call it, so a change to <code>Stock</code> can break order.</p>
+<p>How does a module hide a class? In Java, a class without the word <code>public</code> in front of it can be used only inside its own package. The diagram calls such a class package-private. The section "Then: hide classes with Java's own visibility" below shows it in code.</p>
+<p>And how does the test check the borders? The test comes from a library, Spring Modulith. Java's compiler already refuses code that uses a package-private class of another module. The test finds what the compiler lets through, such as two modules that use each other. The section "Last: Spring Modulith names the modules and checks them" below shows the test.</p>
+
+<h2>First: packages by feature, not by layer</h2>
+<p>There are two ways to sort classes into packages:</p>
+<div class="table-scroll">
+<table>
+  <tr><th></th><th>By layer</th><th>By feature</th></tr>
+  <tr><td>The packages</td><td><code>controller</code>, <code>service</code>, <code>repository</code></td><td>In the web shop: <code>order</code>, <code>inventory</code>, <code>shipping</code> and so on</td></tr>
+  <tr><td>One package holds</td><td>One tier of every context</td><td>Every tier of one context</td></tr>
+  <tr><td>A new feature touches</td><td>Every package</td><td>One package</td></tr>
+  <tr><td>What can be hidden</td><td>Little: a service must be public, or the controllers' package cannot use it. Only a class that no other package calls, such as a controller, can be hidden</td><td>Everything but the API</td></tr>
+</table>
+</div>
+<p>So a <strong>package by feature</strong>, such as <code>order</code>, holds the three tiers of <a href="03-inside-a-module.html">Part 3</a>: a controller, a service and a repository.</p>
+
+<h2>Then: hide classes with Java's own visibility</h2>
+<p>Java decides who can see a class by the word in front of it:</p>
+<pre><code><mark>public</mark> record OrderCompleted(…) { }
+class JdbcOrderRepository implements OrderRepository { … }</code></pre>
+<ul>
+  <li><code>public record OrderCompleted</code>: visible everywhere. The type is part of order's API. A record is Java's short form for a type that only carries data.</li>
+  <li><code>class JdbcOrderRepository</code>, with no word in front: package-private. Only classes in the same package can use it. The compiler refuses everybody else.</li>
+</ul>
+<p>TypeScript has no word for "only inside this folder". What a file does not export is hidden in that file: its handbook says that such things "are not visible outside the module unless they are explicitly exported" (<a href="https://www.typescriptlang.org/docs/handbook/2/modules.html">Modules</a>). The closest thing to a module's border is a library's <code>index.ts</code>: what it does not export, other libraries should not import.</p>
+<p>In PHP, the words <code>public</code>, <code>protected</code> and <code>private</code> set the visibility "of a property, a method or (as of PHP 7.1.0) a constant" (<a href="https://www.php.net/manual/en/language.oop5.visibility.php">PHP manual</a>). The manual names no such word for a whole class. So PHP probably cannot hide a class inside its namespace in this way.</p>
+
+<h2>Last: Spring Modulith names the modules and checks them</h2>
+<p>Spring Modulith is a library from the Spring team. It checks the borders between the modules in a test, by reading the compiled classes. So the check adds nothing to the running app. Ticket Drop does not use Spring Modulith yet.</p>
+<p>Its rules (<a href="https://docs.spring.io/spring-modulith/reference/2.0/fundamentals.html">Spring Modulith's reference</a>):</p>
+<ul>
+  <li>The main package is the one that holds the app's start class: the class with <code>@SpringBootApplication</code> and the <code>main</code> method. Each package directly under it is one "<strong>application module</strong>". In the reference's example, the main package is <code>example</code>, and the package <code>example.order</code> is the module order. Ticket Drop's main package is <code>com.nexed.ticketdrop</code>.</li>
+  <li>A module's API is "all public types in the package".</li>
+  <li>A package inside a module's package, such as <code>order.internal</code>, is hidden from the other modules. That holds for its public classes too. A module with many classes probably wants such packages, to sort them.</li>
+</ul>
+<p>The test itself is short:</p>
+<pre><code>@Test
+void verifiesTheModuleBorders() {
+    ApplicationModules.of(Application.class).<mark>verify()</mark>;
+}</code></pre>
+<ul>
+  <li><code>ApplicationModules.of(Application.class)</code>: finds the modules. <code>Application</code> stands for the app's start class, and the modules are looked for under its package.</li>
+  <li><code>verify()</code>: checks the three rules below. If code breaks one, the test fails.</li>
+</ul>
+<p>What <code>verify()</code> checks (<a href="https://docs.spring.io/spring-modulith/reference/2.0/verification.html">Spring Modulith's reference</a>):</p>
+<ol>
+  <li><strong>No cycles.</strong> If order uses inventory, inventory may not use order. That also holds for a circle through a third module.</li>
+  <li><strong>Only the API.</strong> Code in one module may not use a type from a hidden package of another module, such as a public class in <code>order.internal</code>. The compiler cannot stop that: the class must be <code>public</code>, or the classes in <code>order</code> itself could not use it. A package-private class needs no rule here, because the compiler already refuses it.</li>
+  <li><strong>Only the allowed modules</strong>, for a module that lists them. Without a list, a module may use every other module. A team writes a list to forbid a use that makes no cycle but is still unwanted: for example, <code>inventory</code> should never use <code>payments</code>.</li>
+</ol>
+<p>Say a developer of the web shop breaks the first rule: a class of inventory starts to use a public type of order. Each of the two uses is allowed by itself. But order already uses inventory, so the two modules now use each other, and the test fails.</p>
+
+<h2>What each safeguard stops</h2>
+<div class="table-scroll">
+<table>
+  <tr><th>The mistake</th><th>The compiler</th><th><code>verify()</code></th></tr>
+  <tr><td>A class uses a package-private class of another module</td><td>Stops it</td><td>Never sees it: the code does not compile</td></tr>
+  <tr><td>A class uses a public class in a hidden package of another module</td><td>Misses it</td><td>Stops it</td></tr>
+  <tr><td>Two modules use each other</td><td>Misses it</td><td>Stops it</td></tr>
+  <tr><td>SQL in one module reads a table of another module</td><td>Misses it</td><td>Misses it</td></tr>
+</table>
+</div>
+<p>Say none of an app's modules has a package inside it. Then the rule "Only the API" has nothing to find, because the compiler does the hiding. What <code>verify()</code> adds in such an app is the rule "No cycles", and the rule "Only the allowed modules" for a module that lists them.</p>
+<p>The last row of the table, SQL on a table of another module, is the gap. Spring Modulith's reference lists the three rules above as what <code>verify()</code> checks, and all three are about Java types. A table's name inside an SQL statement is only text in a Java string, so no rule looks at it. <a href="07-one-owner-per-table.html">Part 7</a> closes the gap with a rule for tables.</p>
+
+<h2>The choice, and what one app still shares</h2>
+<ul>
+  <li><strong>Kept:</strong> a call between two modules is a plain method call, fast and without a network. One transaction can cover two modules (<a href="04-one-transaction-per-use-case.html">Part 4</a>). And there is one thing to deploy.</li>
+  <li><strong>Given up:</strong> the modules can be scaled and deployed only together. A crash in one of them takes all of them down. And they share one database.</li>
+  <li><strong>Bought:</strong> borders that are checked already. A module can become a service of its own later, along the same border.</li>
+</ul>
+<p>There are two other ways. In the first, the app would keep its packages, without a test. That costs no library, but then nothing notices two modules that use each other. In the second, the app would be separate services at once, with the network as the border. But then every call between two parts crosses the network, and no transaction covers two services.</p>
+
+
+<h2>Traps</h2>
+<ul>
+  <li>If a developer makes a class <code>public</code> "because another module needs it", the class joins the module's API. The test stays green, because every public type in a module's package is API. So each <code>public</code> is a decision.</li>
+  <li>If two modules need each other, <code>verify()</code> fails with a cycle. Break it as in <a href="02-bounded-contexts-and-the-context-map.html">Part 2</a>: one call becomes an event, or what both need moves into one module.</li>
+  <li><p>If every module uses one package <code>common</code> or <code>shared</code>, that package tends to grow, because it is the one place that every module may use. A change in it can then touch every module.</p>
+  </li>
+</ul>
+
+<dl class="terms">
+  <dt>Modular monolith</dt>
+  <dd>One deployable app, cut into modules with checked borders. Calls stay cheap and one transaction still works, but it deploys and scales as one piece.</dd>
+  <dt>Application module (Spring Modulith)</dt>
+  <dd>A direct sub-package of the main application package. The public types in its top package are its API; everything else is internal.</dd>
+  <dt>Architecture test</dt>
+  <dd>A test that fails when code breaks a structure rule. For example: <code>ApplicationModules.of(…).verify()</code>, which rejects reaching into another module's internals and cycles between modules. It reads Java dependencies only, so SQL on another module's table still passes.</dd>
+  <dt>Package by feature</dt>
+  <dd>One package per part of the business (<code>order</code>, <code>inventory</code>), with the tiers inside it. The other way is package by layer: <code>controller</code>, <code>service</code>, <code>repository</code>.</dd>
+</dl>
+
+
+
+<details>
+  <summary>FAQ (4 questions)</summary>
+  <p><strong>My PHP or TypeScript project has no package-private classes. How do I check the borders between modules there?</strong> With a tool that is not part of the language. In PHP, that tool is <a href="https://github.com/deptrac/deptrac">Deptrac</a>. For TypeScript in an Nx workspace, it is the lint rule <a href="https://nx.dev/docs/features/enforce-module-boundaries"><code>@nx/enforce-module-boundaries</code></a>.</p>
+  <p><strong>Do the later levels keep the test of the module borders?</strong> Level 5 cuts the app into services. This test checks modules inside one app, so between services it has nothing left to check.</p>
+  <p><strong>How does a module list the modules that it may use, or open one more package?</strong> With two annotations of Spring Modulith. Both go into <code>package-info.java</code>, Java's file for annotations on a whole package.</p>
+  <ul>
+    <li><code>@ApplicationModule(allowedDependencies = "order")</code> lists the allowed modules: the rule "Only the allowed modules" above. In the web shop, this line would go into the file of shipping, which listens for order's event: shipping may use order, and no other module.</li>
+    <li><code>@NamedInterface</code> opens a package inside the module to the other modules, next to the module's own package. That is for a module that wants to show the others more than its own package: for example, a package <code>order.events</code> for the events that other modules listen to.</li>
+  </ul>
+
+  <p><strong>What is the difference between Spring Modulith and ArchUnit?</strong> Both are libraries that check the structure of the code in a test, by reading the compiled classes. The difference is who writes the rules.</p>
+  <ul>
+    <li>ArchUnit is "a free, simple and extensible library for checking the architecture of your Java code" (<a href="https://www.archunit.org/">archunit.org</a>). It brings no rules of its own: a team writes each rule as a test, and a rule can be about any class or package. For example: no class whose name ends in <code>Controller</code> may use a class whose name starts with <code>Jdbc</code>. That rule is about the tiers inside a module (<a href="03-inside-a-module.html">Part 3</a>).</li>
+    <li>Spring Modulith knows only modules, one per package under the main package. Its three rules for the modules are built in. So a team writes no rule: the test is the one call <code>verify()</code>. But <code>verify()</code> has no rule for what happens inside a module, such as the rule on controllers above.</li>
+  </ul>
+  <p>The two also work together. Spring Modulith itself reads the classes with ArchUnit: its build file lists ArchUnit as a library that it needs (the build file of version 2.0.9, read in December 2026). So a team that wants one more rule writes it with ArchUnit, in a test next to the one with <code>verify()</code>.</p>
+  <p>And Spring Modulith does more than check. It also brings the registry of <a href="09-an-event-that-survives-a-crash.html">Part 9</a>, which keeps an event until its listener has finished.</p>
+</details>
+
+<h2>Check yourself</h2>
+<div id="quiz"></div>
+<p>Primary source: <a href="https://docs.spring.io/spring-modulith/reference/2.0/fundamentals.html">Spring Modulith reference, Fundamentals</a>. Read what it says about application modules and their API.</p>
+
+<hr>
+<footer class="lesson-footer">
+  <p>Previous: <a href="05-ports-and-adapters.html">Ports and adapters, the rules do not know the technology</a>. Next: <a href="07-one-owner-per-table.html">One owner per table</a>. <a href="index.html">All parts of level 4</a>.</p>
+</footer>
+</main>
+<script src="../assets/quiz.js"></script>
+<script>
+renderQuiz('quiz', [
+  {
+    q: 'An app\'s code is sorted into one package per part of the business, and every class is public. What stops a class in one package from using the SQL class of another package?',
+    options: [
+      'The compiler: packages are borders in Java',
+      'Nothing: a public class is usable everywhere',
+      'Spring: it refuses beans of other packages',
+    ],
+    correct: 1,
+    explain: 'A package is only a folder for classes. A public class can be used from any package, and Spring passes a bean to whoever asks for it, whatever the package. So tidy packages are not borders yet: something must hide the inner classes, and something must check.',
+  },
+  {
+    q: 'What makes a modular monolith different from one app that is sorted into packages?',
+    options: [
+      'Its packages follow the business, not the layers',
+      'Its modules hide classes, and a test checks',
+      'Its modules talk to each other through events',
+    ],
+    correct: 1,
+    explain: 'Packages that follow the business are a start, but any public class can still be used from any package. And modules may call each other: events are not what makes them modules. What a modular monolith adds: each module shows a small API and hides the rest, and a test checks that no module uses more than that API.',
+  },
+  {
+    q: 'In a web shop, the module order uses inventory\'s interface Stock, and never the class JdbcStock behind it. What can inventory then do alone?',
+    options: [
+      'Rewrite the SQL behind the interface',
+      'Start using a class of order',
+      'Remove a method from the interface',
+    ],
+    correct: 0,
+    explain: 'Order depends on the interface only, so the class behind it is inventory\'s to change. A change to the interface itself can break order. And if inventory started to use order, the two modules would use each other.',
+  },
+  {
+    q: 'A class of a module is public, and other modules call it. What does that cost the module?',
+    options: [
+      'A change to it can break them',
+      'It must move to a shared package',
+      'It can no longer be unit tested',
+    ],
+    correct: 0,
+    explain: 'Other modules depend on a public class, so the module is no longer free to change it. A hidden class is the opposite: nobody outside can use it, so the module can rewrite it. A public class can be tested like any other, and it stays in its module.',
+  },
+  {
+    q: 'An app has the packages controller, service and repository. Why must its services be public?',
+    options: [
+      'A test in another folder cannot reach them otherwise',
+      'The controllers\' package must be able to use them',
+      'A class with business rules must always be public',
+    ],
+    correct: 1,
+    explain: 'A class without "public" can be used only inside its own package, and the controllers sit in another package. So by layer, the classes with the rules and the SQL cannot be hidden from the rest of the app. Nothing says that a class with rules must be public, and a test in the same package reaches such a class from its own folder.',
+  },
+  {
+    q: 'In Java, a class is declared without the word public. Who can use it?',
+    options: [
+      'Every class in the same app',
+      'Only classes in the same file',
+      'Only classes in the same package',
+    ],
+    correct: 2,
+    explain: 'Such a class is package-private: only classes in its own package can use it, and the compiler refuses everybody else. That is how a module hides a class.',
+  },
+  {
+    q: 'For Spring Modulith, what is an application module by default?',
+    options: [
+      'Each class that carries the annotation @Service',
+      'Each Maven module of the build file',
+      'Each package directly under the main package',
+    ],
+    correct: 2,
+    explain: 'The main package is the one with the app\'s start class. Each package directly under it is one application module, and its API is all the public types in that package. An annotation such as @Service marks one class, and a Maven module is a part of the build.',
+  },
+  {
+    q: 'A web shop\'s module inventory has the package-private class JdbcStock. A developer makes it public, and the module order starts to use it. Order already used inventory. What does verify() say?',
+    options: [
+      'It fails: order and inventory form a cycle',
+      'Nothing: every public class there counts as API',
+      'It fails: JdbcStock sits in a hidden package',
+    ],
+    correct: 1,
+    explain: 'For Spring Modulith, a module\'s API is all public types in its package, and JdbcStock sits in that package. Order already used inventory, so there is no new cycle either. JdbcStock joined inventory\'s API, and no check said so: each "public" is a decision.',
+  },
+  {
+    q: 'A module has a package order.internal with a public class in it. A class of another module uses that class. Who stops it?',
+    options: [
+      'verify(): the compiler lets it through',
+      'Nobody: public classes are always API',
+      'The compiler: verify() never sees it',
+    ],
+    correct: 0,
+    explain: 'The class must be public, or the classes in the package order itself could not use it. So the compiler cannot refuse the other module. For Spring Modulith, a package inside a module\'s package is hidden, and verify() rejects the use.',
+  },
+  {
+    q: 'The module order uses inventory. A developer gives a class of inventory a field of a public type of order. What does verify() report?',
+    options: [
+      'A cycle: the two use each other',
+      'Nothing wrong: both types are public API',
+      'A leak: a hidden class got out',
+    ],
+    correct: 0,
+    explain: 'Each use alone is allowed, because both types are public. But the first rule of verify() is that the modules may not use each other in a circle. The compiler misses that. The ways out: one call becomes an event, or what both need moves into one module.',
+  },
+  {
+    q: 'Which mistake do the compiler and verify() both miss?',
+    options: [
+      'A use of another module\'s hidden class',
+      'Two modules that call each other directly',
+      'SQL that reads another module\'s own table',
+    ],
+    correct: 2,
+    explain: 'The rules of verify() are about which Java types use which: it finds a cycle, and a use of a hidden type. A table\'s name inside an SQL statement is only text in a string, and neither the compiler nor those rules look at it.',
+  },
+  {
+    q: 'What does a modular monolith give up, compared with separate services?',
+    options: [
+      'Plain method calls between its parts',
+      'A transaction that covers two parts',
+      'Scaling and deploying each part alone',
+    ],
+    correct: 2,
+    explain: 'The modules run in one app, so they are scaled and deployed together, and a crash in one takes all down. The other two options are what it keeps: one transaction can cover two modules, and a call between them is a plain method call.',
+  },
+  {
+    q: 'A team keeps its packages, and adds no test for the borders. What does that way cost?',
+    options: [
+      'Nothing notices modules that use each other',
+      'Every call must then cross the network',
+      'A library, plus one more test class',
+    ],
+    correct: 0,
+    explain: 'Without a test, the compiler is the only safeguard, and it misses two modules that use each other. The library and the test are the cost of the checked way. Calls over the network are the cost of separate services.',
+  },
+  {
+    q: 'Every module of an app uses one package named common. What tends to happen to that package?',
+    options: [
+      'It stays small, as nobody owns it',
+      'It grows, and ties all modules together',
+      'verify() fails, since shared packages are forbidden',
+    ],
+    correct: 1,
+    explain: 'It is the one place that every module may use, so more and more code lands there. A change in it can then touch every module, and the modules are no longer free to change on their own. No rule of verify() forbids such a package.',
+  },
+  {
+    q: 'A PHP team wants checked borders between its modules. What can it use?',
+    options: [
+      'Nothing, because PHP has no modules',
+      'A separate tool, such as Deptrac',
+      'The keyword private on each class',
+    ],
+    correct: 1,
+    explain: 'PHP\'s words public, protected and private are for the members of a class, not for a whole class. Where the language does not hide a class, a tool outside the language checks who uses whom: Deptrac for PHP, and a lint rule of Nx for TypeScript. A namespace can serve as a module, so borders can be checked there too.',
+  },
+  {
+    q: 'A team wants the rule "no controller may use a class whose name starts with Jdbc". Which tool fits?',
+    options: [
+      'ArchUnit: the team writes its own rule',
+      'Spring Modulith: verify() already has that rule',
+      'The compiler: it refuses such a use',
+    ],
+    correct: 0,
+    explain: 'That rule is about the tiers inside a module. Spring Modulith\'s three rules are about modules only. With ArchUnit, a team writes any rule about classes and packages as a test. The compiler only checks whether a class is visible, not what its name says.',
+  },
+  {
+    q: 'A module may use another one without any cycle, but the team never wants that use. Which rule of verify() can forbid it?',
+    options: [
+      'The rule against cycles between the modules',
+      'The rule on hidden packages inside modules',
+      'The list of modules it may use',
+    ],
+    correct: 2,
+    explain: 'A module can list the modules that it may use, and verify() then rejects every other use. Without a list, a module may use every other module. The use makes no cycle and touches no hidden package, so the other two rules do not see it.',
+  },
+  {
+    q: 'None of an app\'s modules has a package inside it. What does verify() still add to what the compiler does?',
+    options: [
+      'The hiding of all package-private classes',
+      'The check for cycles between modules',
+      'A check of SQL on tables',
+    ],
+    correct: 1,
+    explain: 'In such an app, the compiler already refuses every use of a package-private class, so the rule on hidden packages has nothing to find. What verify() adds is the check for cycles, and the list of allowed modules where a module has one. It has no rule about SQL.',
+  },
+  {
+    q: 'What does a modular monolith buy for a later move to separate services?',
+    options: [
+      'Services that already scale alone',
+      'Borders that are already checked',
+      'A database per module, ready',
+    ],
+    correct: 1,
+    explain: 'A module can become a service of its own later, along the border that the test already checks. Until then the modules still scale together, and they still share one database.',
+  },
+  {
+    q: 'With packages by feature, how many packages does a new feature for orders touch?',
+    options: [
+      'All: each package has order classes',
+      'Three: the controller, service and repository',
+      'One: the package of that feature',
+    ],
+    correct: 2,
+    explain: 'A package by feature holds every tier of one part of the business, so the feature stays in that one package. With packages by layer, the same feature touches the package of every layer.',
+  },
+]);
+</script>
+</body>
+</html>

@@ -1,0 +1,349 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Event storming, write down what happens: Find the Seams, level 4</title>
+<link rel="stylesheet" href="../assets/style.css">
+<link rel="stylesheet" href="../assets/diagrams.css">
+</head>
+<body>
+<main>
+<header class="lesson-header">
+  <p class="kicker">Level 4, Find the Seams &middot; part 1 of 12 &middot; about 20 minutes</p>
+  <h1>Event storming, write down what happens</h1>
+</header>
+<p class="steps" data-steps="1">You need this for: step 1 of level 4.</p>
+
+
+<h2>The problem: where to cut</h2>
+<p>Ticket Drop is one app, and most of its code sits in the same few classes. A team wants to cut it into parts that can change on their own. But along which lines?</p>
+<p>Domain-driven design, DDD for short, gives an answer. It is a way of working that shapes the software after the business it serves. That business is called the domain: here, selling tickets.</p>
+<p>The level's NexEd page gives that answer in two halves. First: "the borders in your software should follow the borders in the business". Then: "you find those by talking about what happens".</p>
+<p>So the team's first job is to find out what happens in the business.</p>
+
+<h2>The idea: a wall of notes, in time order</h2>
+<p><strong>Event storming</strong> is a workshop for finding out what happens in a business. Developers and people from the business, the domain experts, stand at a wall. They write everything that happens in the business on notes, one thing per note. Then they put the notes in time order, from left to right. The wall of notes that comes out of the workshop is called an event storm too, or a storm for short.</p>
+<p>Alberto Brandolini introduced event storming (<a href="https://www.eventstorming.com/">eventstorming.com</a>).</p>
+<p>Here is a piece of such a wall. It is not Ticket Drop's: it comes from another business, a web shop. The top two rows show the moment that a customer pays for an order. The bottom row shows the end of an order that nobody paid.</p>
+<figure class="diagram">
+<svg viewBox="0 0 640 300" role="img" aria-labelledby="d1-title">
+  <title id="d1-title">A piece of an event storm of a web shop. Top row: the actor, a customer, gives the command pay, which causes the domain event PaymentStarted, which goes to an external system, the payment provider. Second row: the provider's reply is the domain event PaymentReceived. A policy reacts to it: then complete the order. That causes the domain event OrderCompleted, and a second policy reacts: then tell the carrier. Bottom row: a timer, every hour, causes the domain event OrderCancelled.</title>
+  <defs>
+    <marker id="d1-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" class="dg-arrow" />
+    </marker>
+  </defs>
+  <text x="10" y="20" class="dg-muted">actor</text>
+  <rect x="10" y="26" width="140" height="44" rx="4" class="dg-box" />
+  <text x="80" y="53" text-anchor="middle" class="dg-text">a customer</text>
+  <path d="M 150 48 L 168 48" class="dg-line" marker-end="url(#d1-arrow)" />
+
+  <text x="170" y="20" class="dg-muted">command</text>
+  <rect x="170" y="26" width="140" height="44" rx="4" class="dg-box" />
+  <text x="240" y="53" text-anchor="middle" class="dg-text">pay</text>
+  <path d="M 310 48 L 328 48" class="dg-line" marker-end="url(#d1-arrow)" />
+
+  <text x="330" y="20" class="dg-muted">domain event</text>
+  <rect x="330" y="26" width="140" height="44" rx="4" class="dg-core" />
+  <text x="400" y="53" text-anchor="middle" class="dg-label">PaymentStarted</text>
+  <path d="M 470 48 L 488 48" class="dg-line" marker-end="url(#d1-arrow)" />
+
+  <text x="490" y="20" class="dg-muted">external system</text>
+  <rect x="490" y="26" width="140" height="44" rx="4" class="dg-box" />
+  <text x="560" y="53" text-anchor="middle" class="dg-text">payment provider</text>
+
+  <path d="M 560 70 L 560 92 L 80 92 L 80 122" class="dg-line" marker-end="url(#d1-arrow)" />
+
+  <text x="10" y="118" class="dg-muted">domain event</text>
+  <rect x="10" y="124" width="140" height="44" rx="4" class="dg-core" />
+  <text x="80" y="151" text-anchor="middle" class="dg-label">PaymentReceived</text>
+  <path d="M 150 146 L 168 146" class="dg-line" marker-end="url(#d1-arrow)" />
+
+  <text x="170" y="118" class="dg-muted">policy</text>
+  <rect x="170" y="124" width="140" height="44" rx="4" class="dg-box" />
+  <text x="240" y="145" text-anchor="middle" class="dg-text">then: complete</text>
+  <text x="240" y="161" text-anchor="middle" class="dg-text">the order</text>
+  <path d="M 310 146 L 328 146" class="dg-line" marker-end="url(#d1-arrow)" />
+
+  <text x="330" y="118" class="dg-muted">domain event</text>
+  <rect x="330" y="124" width="140" height="44" rx="4" class="dg-core" />
+  <text x="400" y="151" text-anchor="middle" class="dg-label">OrderCompleted</text>
+  <path d="M 470 146 L 488 146" class="dg-line" marker-end="url(#d1-arrow)" />
+
+  <text x="490" y="118" class="dg-muted">policy</text>
+  <rect x="490" y="124" width="140" height="44" rx="4" class="dg-box" />
+  <text x="560" y="145" text-anchor="middle" class="dg-text">then: tell the</text>
+  <text x="560" y="161" text-anchor="middle" class="dg-text">carrier</text>
+
+  <line x1="10" y1="200" x2="630" y2="200" class="dg-lifeline" />
+
+  <text x="10" y="230" class="dg-muted">timer</text>
+  <rect x="10" y="236" width="140" height="44" rx="4" class="dg-box" />
+  <text x="80" y="263" text-anchor="middle" class="dg-text">every hour</text>
+  <path d="M 150 258 L 168 258" class="dg-line" marker-end="url(#d1-arrow)" />
+
+  <text x="170" y="230" class="dg-muted">domain event</text>
+  <rect x="170" y="236" width="140" height="44" rx="4" class="dg-core" />
+  <text x="240" y="263" text-anchor="middle" class="dg-label">OrderCancelled</text>
+</svg>
+<figcaption>The top two rows show a customer of a web shop paying for an order, as a chain of notes. Her command "pay" causes the event PaymentStarted. The payment provider replies, and its reply is the next event, PaymentReceived. The policy "then: complete the order" reacts to PaymentReceived and leads to the event OrderCompleted. The policy "then: tell the carrier" reacts to OrderCompleted. In the bottom row no person asks for anything: every hour, the clock causes the event OrderCancelled, for each order that nobody paid in time. On a strict wall, a command stands between a policy and the event that follows it (see the FAQ).</figcaption>
+</figure>
+
+<h2>How it works: six kinds of note</h2>
+<p>The examples are the web shop's again.</p>
+<ul>
+  <li><strong>Domain event:</strong> something that happened, and that the business cares about. Its name is a verb in the past tense: <code>OrderCompleted</code>, <code>ParcelShipped</code>. The domain event is the main kind of note: a team starts its wall with the domain events, before the other notes.</li>
+  <li><strong>Command:</strong> what somebody asked for. A command causes an event. "Put in the basket" causes <code>ProductAddedToBasket</code>, or <code>ProductSoldOut</code> when another customer took the last one.</li>
+  <li><strong>Actor:</strong> who gives the command. In the picture: a customer.</li>
+  <li><strong>Timer:</strong> the clock causes the event, and nobody asks. Every hour, the web shop cancels the orders that are still unpaid after a day: <code>OrderCancelled</code>.</li>
+  <li><strong>Policy:</strong> a rule that reacts to an event: "whenever X happens, we do Y". For example: whenever an order is completed, the carrier must hear of it. The NexEd page calls policies "the rules that react".</li>
+  <li><strong>External system:</strong> a system that the team does not own, and that takes part in what happens: the payment provider, the carrier that delivers the parcels.</li>
+</ul>
+<p>Mind the word "event". In Ticket Drop's tables and code, an event is a concert. In this lesson an event is something that happened, and a concert is called a concert.</p>
+<p>The kinds of note come from the <a href="https://github.com/ddd-crew/eventstorming-glossary-cheat-sheet">EventStorming cheat sheet</a> of DDD Crew, a group that shares DDD material on GitHub. Two kinds differ from it. The cheat sheet has a note "System" for any IT system that takes part. This lesson's external system is that note, used only for the systems that the team does not own. And the cheat sheet has no note for a timer: that kind is the NexEd page's, which asks for "the commands and timers that cause them".</p>
+
+<h2>The same wall as a table</h2>
+<p>A wall needs a room and a free afternoon. A team that works in a text file writes the same storm as a table: one row per event, from top to bottom in time order. Each row names the event, what causes it, and the rule that reacts to it. For example, four rows from different places in the web shop's table:</p>
+<div class="table-scroll">
+<table>
+  <tr><th>Event</th><th>What causes it</th><th>The rule that reacts</th></tr>
+  <tr><td><code>ProductReturned</code></td><td>Command: a customer sends a product back</td><td>The product goes back into the stock.</td></tr>
+  <tr><td><code>ProductRestocked</code></td><td>Rule: a returned product goes back into the stock (the row above)</td><td>The product's page shows it as available again.</td></tr>
+  <tr><td><code>RefundRejected</code></td><td>The bank answers no, when the shop asks it to pay a customer back</td><td>A person of the shop takes over, so that the customer still gets the money.</td></tr>
+  <tr><td><code>NewsletterSent</code></td><td>Timer: every Monday morning</td><td>None.</td></tr>
+</table>
+</div>
+<p>Not every event has a command or a timer as its direct cause. A rule can cause one, as in the second row, and so can the answer of an external system, as in the third. The row then says so.</p>
+<p>The NexEd page asks for Ticket Drop's storm in a text file, <code>docs/event-storm.md</code>. A table is one form for it. The page's criteria name what must be in it: "at least twelve events in the past tense with their commands or timers".</p>
+
+<h2>From the web shop to Ticket Drop</h2>
+<p>Ticket Drop's storm is yours to write. Three questions lead to its notes, and each is one that the people of the business could answer:</p>
+<ul>
+  <li><strong>What can a person ask for?</strong> Each thing that a visitor can do on the site, and that changes something, is a command. Only looking at a page is not one (Traps, below). Each command leads to an event, and often to a second event for the case that the app refuses.</li>
+  <li><strong>What happens with nobody asking?</strong> Whatever the app does by the clock is a timer, with an event of its own.</li>
+  <li><strong>Which systems does the team not own?</strong> Ticket Drop talks to a payment provider and to a mail service. From this level on, it also talks to the venue's box office: the venue's own old system, which must hear of each sale. Each response of such a system is an event, and so is each time that it does not respond.</li>
+</ul>
+<p>Then ask of every event: which rule reacts to it?</p>
+
+<h2>What a team reads from the wall</h2>
+<ul>
+  <li><strong>What the software must do</strong>, in the business's own words. The name on a note can become a name in the code later (<a href="08-events-inside-the-app.html">Part 8</a>).</li>
+  <li><strong>Where the borders are.</strong> Events that belong together form a group: in the web shop's picture, <code>PaymentStarted</code> and <code>PaymentReceived</code> both deal with the money. Between two groups, a word often changes its meaning. For the group around the money, an order is an amount to take. For the group around the carrier, it is a parcel with an address (<a href="02-bounded-contexts-and-the-context-map.html">Part 2</a>).</li>
+</ul>
+<p>A note is not code. An event on the wall does not have to become a class: many events only describe what happens.</p>
+
+<h2>Traps</h2>
+<ul>
+  <li><p>If a note says <code>ShipParcel</code> or <code>ReminderDue</code>, it is not an event. <code>ShipParcel</code> is a command. <code>ReminderDue</code> says that something must still happen. An event says what has already happened: <code>ParcelShipped</code>, <code>ReminderSent</code>.</p>
+  </li>
+  <li>If a team writes down what the software does, such as <code>RowInserted</code> or <code>CacheCleared</code>, the business cannot check the wall: nobody in the business knows these words. An event is in the business's words.</li>
+  <li><p>If a team counts a page view as an event, such as <code>ProductPageShown</code>, the list of events gets longer. But nothing happened in the business. A customer only looked at a page, and a read changes nothing.</p>
+  </li>
+  <li>If a storm lists only what goes well, it misses the rules for what goes wrong. The web shop's table above has such a case: <code>RefundRejected</code>. It is an event too, with a rule of its own.</li>
+  <li>If only developers stand at the wall, its notes hold their guesses about the business. Each guess is then a question to ask the business later.</li>
+</ul>
+
+<dl class="terms">
+  <dt>Event storming</dt>
+  <dd>A workshop (Alberto Brandolini) where developers and domain experts put every business event on a wall, in time order. Groups of events that belong together show where the borders in the business are (Part 2).
+    <span class="avoid">Also called: EventStorming.</span></dd>
+  <dt>Domain event</dt>
+  <dd>Something that happened that the business cares about, named in past tense: <code>ParcelShipped</code>, not <code>ShipParcel</code>.</dd>
+  <dt>Command and policy (event storming)</dt>
+  <dd>A command is what somebody asked for, and it can cause an event. A policy is a rule that reacts to an event: whenever X happens, we do Y.</dd>
+</dl>
+
+<details>
+  <summary>FAQ (2 questions)</summary>
+  <p><strong>Which colour is which note?</strong> A domain event is orange. A command is blue. An actor is small and yellow. A policy is lilac. An external system is pink. A hotspot is neon pink, and put on at an angle: it marks a spot where the people at the wall disagree (DDD Crew's cheat sheet).</p>
+  <p>The colours only help people to read a full wall fast. In a table, a note's kind shows in its column, or in a word in front of it, such as "Command:" or "Timer:".</p>
+  <p><strong>Can a policy cause an event directly?</strong> On a strict wall, no. A policy gives a command, and the command causes the event. The cheat sheet puts a policy in the flow between a domain event and a command. A table often names the policy itself as the cause. The web shop's table above does that for <code>ProductRestocked</code>: its cause is a rule.</p>
+</details>
+
+<h2>Check yourself</h2>
+<div id="quiz"></div>
+<p>Primary source: <a href="https://github.com/ddd-crew/eventstorming-glossary-cheat-sheet">DDD Crew, EventStorming glossary and cheat sheet</a>. It is one page: read "Domain Event", "Command" and "Policy".</p>
+
+<hr>
+<footer class="lesson-footer">
+  <p>Next: <a href="02-bounded-contexts-and-the-context-map.html">Bounded contexts and the context map</a>. <a href="index.html">All parts of level 4</a>.</p>
+</footer>
+</main>
+<script src="../assets/quiz.js"></script>
+<script>
+renderQuiz('quiz', [
+  {
+    q: 'A team starts an event storm. What goes on the wall first?',
+    options: [
+      'Every command, with the actor behind it',
+      'The domain events, before the other notes',
+      'The policies, as they are the rules',
+    ],
+    correct: 1,
+    explain: 'The domain event is the main kind of note, and a team starts its wall with the domain events, in time order. The commands, the actors and the policies come later: each of them hangs on an event that is already on the wall.',
+  },
+  {
+    q: 'A hotel runs an event storm. Which of these notes is a domain event?',
+    options: [
+      'RoomBooked',
+      'RoomDue',
+      'BookRoom',
+    ],
+    correct: 0,
+    explain: 'A domain event says what has already happened, with a verb in the past tense. "BookRoom" is what somebody asks for: a command. "RoomDue" says that something must still happen.',
+  },
+  {
+    q: 'A bank\'s customer asks to move 50 euro, and the bank moves it. Which note is the command, and which the event?',
+    options: [
+      'Command: MoneyTransferred. Event: transfer money',
+      'Neither: both are domain events',
+      'Command: transfer money. Event: MoneyTransferred',
+    ],
+    correct: 2,
+    explain: 'The command is what the customer asked for: transfer money. The event is what happened because of it, in the past tense: MoneyTransferred. A command can also lead to another event, such as a refusal when the account is empty.',
+  },
+  {
+    q: 'A library sends a reminder when a book is three days late. What causes the event ReminderSent?',
+    options: [
+      'A command by the reader',
+      'An external system: the post',
+      'A timer: the clock decides',
+    ],
+    correct: 2,
+    explain: 'Nobody asks for the reminder, so there is no command. The clock causes the event: on the wall, that is a timer. The post only carries the letter afterwards.',
+  },
+  {
+    q: '"Whenever an order is paid, the warehouse packs it." Which kind of note is that?',
+    options: [
+      'A policy',
+      'An actor',
+      'A command',
+    ],
+    correct: 0,
+    explain: 'A policy is a rule that reacts to an event: whenever X happens, we do Y. The NexEd page calls policies "the rules that react". A command is what somebody asks for, and an actor is who asks.',
+  },
+  {
+    q: 'A web shop asks a bank to take each payment, and the bank answers yes or no. On the shop\'s wall, what is the bank?',
+    options: [
+      'An external system, outside the team',
+      'An actor, because it gives commands',
+      'A policy, because it reacts alone',
+    ],
+    correct: 0,
+    explain: 'An external system is a system that the team does not own, and that takes part in what happens. An actor is a person who gives a command, and here the shop asks the bank, not the other way round. A policy is a rule of the shop itself. What the bank answers is a domain event on the shop\'s wall, such as PaymentReceived.',
+  },
+  {
+    q: 'In a library, a member asks to borrow a book, and the event BookBorrowed follows. On the wall, what is the member?',
+    options: [
+      'The policy',
+      'The command',
+      'The actor',
+    ],
+    correct: 2,
+    explain: 'The actor is who gives the command. The command is what the member asks for: borrow a book. A policy would be a rule that reacts to BookBorrowed, such as "whenever a book is borrowed, its return date is set".',
+  },
+  {
+    q: 'A wall holds the note CacheCleared. What is the objection?',
+    options: [
+      'The business does not know it',
+      'It is a command in disguise',
+      'It changes nothing in the database',
+    ],
+    correct: 0,
+    explain: 'The name is in the past tense, so it is no command. And whether the database changes is not the point. The note says what the software does, in words that nobody in the business uses. So the business cannot check the wall. An event is in the business\'s words.',
+  },
+  {
+    q: 'A storm of a web shop lists ProductPageShown among its events. What is the objection?',
+    options: [
+      'A read changes nothing in the business',
+      'The business would never use that word',
+      'Only a timer could ever cause it',
+    ],
+    correct: 0,
+    explain: 'A domain event is something that happened and that the business cares about. A page view changes nothing in the business: a customer only looked. The name itself is fine: it is in the past tense, and a shop does speak of product pages.',
+  },
+  {
+    q: 'A storm of a web shop has OrderPlaced, PaymentReceived and ParcelShipped, and nothing else. What does it miss?',
+    options: [
+      'What each screen looks like',
+      'What happens when something fails',
+      'Which table stores each event',
+    ],
+    correct: 1,
+    explain: 'A storm that lists only what goes well misses the rules for what goes wrong: a payment that is declined, a carrier that does not answer. Each of those is an event too, with a rule of its own. Tables and screens are how the software is built: a storm is about what happens in the business.',
+  },
+  {
+    q: 'Only developers took part in a storm. What do its notes hold?',
+    options: [
+      'The truth, because the code shows it',
+      'Their guesses, to check with the business',
+      'The business\'s words, as found in code',
+    ],
+    correct: 1,
+    explain: 'The notes hold what the developers think happens in the business. Each one is a question to ask the business later. The code shows what the software does today, in the names that developers once gave it. That is not always what the business needs, or how the business says it.',
+  },
+  {
+    q: 'After a storm, where does a team look for the borders in the business?',
+    options: [
+      'Where one table ends, another starts',
+      'Where the most events pile up',
+      'Where a word changes its meaning',
+    ],
+    correct: 2,
+    explain: 'Events that belong together form a group, and between two groups a word often changes its meaning. That is where a border is. Tables show how the data is stored today, and the number of events says nothing about a border.',
+  },
+  {
+    q: 'On a strict wall, what stands between a policy and the event that follows it?',
+    options: [
+      'A command',
+      'A timer',
+      'An actor',
+    ],
+    correct: 0,
+    explain: 'A policy does not cause an event directly: it gives a command, and the command causes the event. A timer is the clock as a cause, and an actor is a person who gives a command: neither comes out of a policy. A table often skips the command and names the rule itself as the cause.',
+  },
+  {
+    q: 'A row of a storm names an event and the rule that reacts to it, and nothing else. By the NexEd page\'s words for Ticket Drop\'s storm, what is missing?',
+    options: [
+      'The table in which it is stored',
+      'The command or timer that causes it',
+      'The class that will publish the event',
+    ],
+    correct: 1,
+    explain: 'The page asks for the events "with their commands or timers". Each event has a cause: a command, a timer, a rule or the answer of an external system. A row without it does not say why the event happens. A storm names no classes and no tables.',
+  },
+  {
+    q: 'An event storm has thirty domain events. How many of them must become a class in the code?',
+    options: [
+      'None: a storm is never code',
+      'Only those that the code needs',
+      'All thirty, one class per event',
+    ],
+    correct: 1,
+    explain: 'A note is not code. Many events on the wall only describe what happens, and never become a class. But the name on a note can become a name in the code later, where a part of the app must tell another part what happened.',
+  },
+  {
+    q: 'In a web shop, the command "put in the basket" fails when the last product is gone. How does a storm show that?',
+    options: [
+      'As a second event for the refusal',
+      'Not at all: a storm shows successes',
+      'As a note on the first event',
+    ],
+    correct: 0,
+    explain: 'A command can lead to more than one event: one for the case that it works, and one for the case that the shop refuses. Each of the two has its own name, and often a rule of its own.',
+  },
+  {
+    q: 'A shop asks a bank to pay a customer back, and the bank says no. In the shop\'s storm, what is that answer?',
+    options: [
+      'Nothing: it happened outside the shop',
+      'A command that the bank gives',
+      'A domain event, such as RefundRejected',
+    ],
+    correct: 2,
+    explain: 'The answer of an external system is something that happened, and the business cares about it: it is a domain event, with a rule that reacts. The bank gives the shop no command, and what happens outside still counts when the shop must act on it.',
+  },
+]);
+</script>
+</body>
+</html>

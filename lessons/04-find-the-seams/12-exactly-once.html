@@ -1,0 +1,442 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Exactly once, a listener that drops repeats: Find the Seams, level 4</title>
+<link rel="stylesheet" href="../assets/style.css">
+<link rel="stylesheet" href="../assets/diagrams.css">
+</head>
+<body>
+<main>
+<header class="lesson-header">
+  <p class="kicker">Level 4, Find the Seams &middot; part 12 of 12 &middot; about 28 minutes</p>
+  <h1>Exactly once, a listener that drops repeats</h1>
+</header>
+<p class="steps" data-steps="6">You need this for: step 6 of level 4.</p>
+
+
+<h2>The problem: a repeat means two tickets</h2>
+<p>Two facts meet here.</p>
+<ul>
+  <li>An event can reach its listener more than once. The app keeps each event in a table until its listener succeeds. A retry job delivers the open ones again, every few seconds. With three instances, three retry jobs may deliver the same event at the same moment (<a href="09-an-event-that-survives-a-crash.html">Part 9</a>).</li>
+  <li>The venue's box office never refuses a repeat. If Ticket Drop tells it about one sale twice, one person has two tickets.</li>
+</ul>
+
+<h2>The idea: remember what was reported</h2>
+<p>A repeat does no harm in two cases. Either the operation itself is harmless to repeat: "mark seat B12 as sold" gives the same result the second time. Or the one that gets the message drops the repeats itself.</p>
+<p>A repeat of the box office's operation does harm: one person gets two tickets. So only the second way is left.</p>
+<p>The listener keeps a list of the sales that it reported, in a table of its own. Before each call to the box office, the listener looks in that table. It skips a sale that is already on the list. Such a table is called a <strong>deduplication table</strong>.</p>
+<p>A listener that copes with repeats in this way is an <strong>idempotent consumer</strong>. It "can safely receive the same message multiple times" (<a href="https://www.enterpriseintegrationpatterns.com/patterns/messaging/IdempotentReceiver.html">Enterprise Integration Patterns</a>). That book calls it an idempotent receiver.</p>
+<p>The delivery of <a href="09-an-event-that-survives-a-crash.html">Part 9</a> never loses an event, but may repeat it: that is at-least-once delivery. If a consumer drops the repeats, each sale reaches the box office once. So in practice, "<strong>exactly once</strong>" means at-least-once delivery plus a consumer that drops repeats.</p>
+
+<h2>How it works: a lock, a look, the call, a row</h2>
+<p>Ticket Drop's listener is yours to write. The code here is the web shop's, from the earlier parts. Its module shipping listens for the event <code>OrderCompleted</code>, and books a parcel with the carrier for each completed order. A repeat would send a second parcel.</p>
+<p>The web shop's table has one row for each booked parcel, and the order's number is its primary key. An order is completed once at most, so the order's number identifies the booking.</p>
+<p>Here is one way to use the table. In the code, <code>bookings</code> is the object with the SQL for this table and for the lock. The four steps run in one transaction, the listener's own, which Spring starts for it (<a href="08-events-inside-the-app.html">Part 8</a>):</p>
+<pre><code>void book(OrderCompleted order) {
+    <mark>bookings.waitForTurn(order.orderId());</mark>
+    if (<mark>bookings.has(order.orderId())</mark>) {
+        return;
+    }
+    String number = carrier.bookShipment(order);
+    <mark>bookings.add(order.orderId(), number);</mark>
+}</code></pre>
+<ol>
+  <li><code>bookings.waitForTurn(…)</code>: takes a lock, and waits until no other instance and no other thread is busy with this order. The lock lasts until the transaction ends. With the row written after the call, the table alone would not be enough: "Why both the lock and the table" below says why.</li>
+  <li><code>bookings.has(…)</code>: looks in the table for the order's row. If the row is there, this delivery is a repeat, and the method stops. The method ends without an error, so the registry marks the event's row as done (<a href="09-an-event-that-survives-a-crash.html">Part 9</a>).</li>
+  <li><code>carrier.bookShipment(order)</code>: the SOAP call (<a href="11-an-anti-corruption-layer.html">Part 11</a>). It throws when the carrier refuses. Then no row is written, so a later delivery tries again.</li>
+  <li><code>bookings.add(…)</code>: writes the row. The commit that follows makes the row final and frees the lock.</li>
+</ol>
+<p>For Ticket Drop, the first choice is the key: which value identifies a sale. It must be the same on every delivery of one event, and differ between two sales. The second choice is how two instances are kept apart: with a lock, as here, or with the way of "Another way: the row first" below.</p>
+
+<h2>Why both the lock and the table</h2>
+<p>Say two instances get the same event at the same moment:</p>
+<div class="table-scroll">
+<table>
+  <tr><th>The listener has only</th><th>What happens</th></tr>
+  <tr><td>The table</td><td>Both look, both find no row, and both make the call: two parcels, or in Ticket Drop two tickets. The key then refuses the second row, but the second call is already made</td></tr>
+  <tr><td>The lock</td><td>The two listeners run one after the other. But the second cannot know that the first one made the call, so it calls again</td></tr>
+  <tr><td>Both</td><td>The second waits at the lock. When its turn comes, the row is there, and it stops</td></tr>
+</table>
+</div>
+<figure class="diagram">
+<svg viewBox="0 0 640 176" role="img" aria-labelledby="d13-title">
+  <title id="d13-title">Two instances get the same event. Instance A takes the lock, finds no row, makes the call, writes the row and commits, which frees the lock. Instance B waits at the lock during all of that. When B gets the lock, it finds the row and stops without calling.</title>
+  <defs>
+    <marker id="d13-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" class="dg-arrow" />
+    </marker>
+  </defs>
+  <text x="10" y="42" class="dg-label">Instance A</text>
+  <rect x="90" y="20" width="80" height="36" rx="4" class="dg-box" />
+  <text x="130" y="43" text-anchor="middle" class="dg-text">lock</text>
+  <rect x="176" y="20" width="96" height="36" rx="4" class="dg-box" />
+  <text x="224" y="43" text-anchor="middle" class="dg-text">no row yet</text>
+  <rect x="278" y="20" width="96" height="36" rx="4" class="dg-box" />
+  <text x="326" y="43" text-anchor="middle" class="dg-text">call</text>
+  <rect x="380" y="20" width="96" height="36" rx="4" class="dg-box" />
+  <text x="428" y="43" text-anchor="middle" class="dg-text">write the row</text>
+  <rect x="482" y="20" width="148" height="36" rx="4" class="dg-core" />
+  <text x="556" y="43" text-anchor="middle" class="dg-text">commit: lock is free</text>
+
+  <text x="10" y="122" class="dg-label">Instance B</text>
+  <rect x="90" y="100" width="386" height="36" rx="4" class="dg-soft" />
+  <text x="283" y="123" text-anchor="middle" class="dg-muted">waits at the lock</text>
+  <rect x="482" y="100" width="148" height="36" rx="4" class="dg-core" />
+  <text x="556" y="123" text-anchor="middle" class="dg-good">the row is there: stop</text>
+
+  <path d="M 556 56 L 556 98" class="dg-line dg-dashed" marker-end="url(#d13-arrow)" />
+  <line x1="90" y1="158" x2="630" y2="158" class="dg-line" marker-end="url(#d13-arrow)" />
+  <text x="90" y="172" class="dg-muted">time</text>
+</svg>
+<figcaption>Two instances get the same event. Instance A takes the lock, finds no row yet, makes the call to the other system and writes the row. Instance B waits at the lock until A commits, which frees the lock. Then B finds the row, and stops without calling the other system.</figcaption>
+</figure>
+
+<h2>The lock: a Postgres advisory lock</h2>
+<p>The lock cannot be on a row, because the row is not there yet: the call has not been made. So the lock is on a number. Postgres calls that an <strong>advisory lock</strong>: a lock with a meaning that only the app knows (<a href="https://www.postgresql.org/docs/18/explicit-locking.html#ADVISORY-LOCKS">PostgreSQL's documentation</a>: "application-defined meanings"). Level 1 met it as one way to make a job run once (<a href="../01-two-of-everything/08-a-job-that-must-run-once.html">Part 8 of level 1</a>).</p>
+<p>This is the SQL behind <code>bookings.waitForTurn</code> in the web shop, for order 1042:</p>
+<pre><code>SELECT pg_advisory_xact_lock(12, 1042)</code></pre>
+<ul>
+  <li><code>pg_advisory_xact_lock</code>: take the lock, and wait if somebody else has it. The <code>xact</code> is short for transaction: Postgres frees the lock by itself when the transaction ends.</li>
+  <li><code>12</code>: the app's number for "a parcel booking". Any number that no other lock of the app uses would do.</li>
+  <li><code>1042</code>: the order. So two bookings for order 1042 wait for each other, and a booking for order 1043 does not wait for them.</li>
+</ul>
+<p>In this form of the call, both values are whole numbers of 32 bits, Java's <code>int</code>. Postgres has one other form, with a single value of 64 bits, Java's <code>long</code> (PostgreSQL's documentation, <a href="https://www.postgresql.org/docs/18/functions-admin.html#FUNCTIONS-ADVISORY-LOCKS">Advisory Lock Functions</a>). Neither form takes a text. So a key such as a payment's reference does not go in as it is.</p>
+
+<h2>Another way: the row first</h2>
+<p>The lock is needed because the row is written after the call. Another way turns that order around: the listener would write the row first, and then make the call, both in its one transaction.</p>
+<p>Say two instances get the same event. The first inserts the row, and makes the call. The second tries to insert a row with the same key, and Postgres makes that insert wait: it "must wait to see if that transaction commits" (PostgreSQL's documentation, <a href="https://www.postgresql.org/docs/18/index-unique-checks.html">Index Uniqueness Checks</a>). Then one of two things happens:</p>
+<ul>
+  <li><p>The first transaction commits. The second insert then fails: "there is a uniqueness violation". The second listener must read that error as "already done", and stop without calling.</p>
+  <p>That takes care. After an error, Postgres puts a transaction "in aborted state": nothing more can be written in it, and it can only be rolled back (<a href="https://www.postgresql.org/docs/18/tutorial-transactions.html">PostgreSQL's documentation</a>). So the listener's code must make sure that this delivery still counts as done. One candidate is an insert that raises no error for a row that is already there, with <code>ON CONFLICT DO NOTHING</code> (<a href="../01-two-of-everything/08-a-job-that-must-run-once.html">Part 8 of level 1</a>). Try such a way against the real database, with two deliveries at once, before you rely on it.</p></li>
+  <li>The first transaction rolls back, because the other system refused the call. Its row goes with it, so "there is no conflict": the second insert goes through, and the second listener makes the call.</li>
+</ul>
+<p>So in that order, the primary key does the lock's job: the second delivery waits at its insert.</p>
+<div class="table-scroll">
+<table>
+  <tr><th></th><th>A lock, and the row after the call</th><th>The row first, then the call</th></tr>
+  <tr><td>What keeps two deliveries apart</td><td>An advisory lock on a number</td><td>The table's primary key: the second insert waits</td></tr>
+  <tr><td>What the code must take care of</td><td>The lock is taken inside the transaction, and its key must be a number</td><td>The second insert fails once the first transaction has committed. The listener must then end without the call, in a transaction that can only be rolled back, and the delivery must still count as done</td></tr>
+  <tr><td>What stays the same</td><td>The transaction is open during the call. And the window between the other system's yes and the commit stays open (next section)</td><td>The same</td></tr>
+</table>
+</div>
+
+<h2>Where it still fails</h2>
+<p>One window in time stays open. In Ticket Drop, two cases fall into it:</p>
+<ul>
+  <li>The box office says yes, and then the instance stops before the row is committed.</li>
+  <li>The box office takes the sale, but its response takes longer than the read timeout. So the listener gives up.</li>
+</ul>
+<p>In both cases the box office has the sale, and the table has no row. So the next delivery reports the sale again.</p>
+<figure class="diagram">
+<svg viewBox="0 0 640 150" role="img" aria-labelledby="d14-title">
+  <title id="d14-title">The window that stays open. The listener takes the lock, finds no row and calls the box office, which says yes. If the instance stops at that point, before the row is written and committed, nothing remembers the report. The next delivery then reports the same sale again.</title>
+  <defs>
+    <marker id="d14-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" class="dg-arrow" />
+    </marker>
+  </defs>
+  <rect x="10" y="20" width="80" height="40" rx="4" class="dg-box" />
+  <text x="50" y="45" text-anchor="middle" class="dg-text">lock</text>
+  <rect x="98" y="20" width="100" height="40" rx="4" class="dg-box" />
+  <text x="148" y="45" text-anchor="middle" class="dg-text">no row yet</text>
+  <rect x="206" y="20" width="150" height="40" rx="4" class="dg-box" />
+  <text x="281" y="45" text-anchor="middle" class="dg-text">the box office says yes</text>
+  <rect x="364" y="20" width="110" height="40" rx="4" class="dg-box-bad" />
+  <text x="419" y="45" text-anchor="middle" class="dg-bad">a stop here</text>
+  <rect x="482" y="20" width="148" height="40" rx="4" class="dg-soft" />
+  <text x="556" y="45" text-anchor="middle" class="dg-muted">write the row, commit</text>
+
+  <path d="M 419 60 L 419 98" class="dg-line-bad dg-dashed" />
+  <text x="419" y="118" text-anchor="middle" class="dg-bad">no row was kept, so the next delivery reports the sale again</text>
+</svg>
+<figcaption>One window in time is left open. If the instance stops after the box office said yes, and before the row is committed, nothing remembers the report. The next delivery sends the sale again.</figcaption>
+</figure>
+<p>This is the dual-write problem of <a href="09-an-event-that-survives-a-crash.html">Part 9</a> again: two systems must change, and no transaction covers both. Here the two are Ticket Drop's database and the box office. No code on Ticket Drop's side alone can close this window.</p>
+<p>The fix lies with the receiver: the venue's box office. Each sale carries a value that stays the same on every retry, called an idempotency key. The receiver refuses a second message with the same key.</p>
+<p>Every message to the box office already carries such a value: the payment's reference. At the venue, one line would be enough, for example a unique index on that column of its table of sales. The table's name is made up here:</p>
+<pre><code>CREATE UNIQUE INDEX ON sales (payment_reference);</code></pre>
+<p>The price: the venue must change its system, and Ticket Drop cannot make it do so. The venue is upstream (<a href="02-bounded-contexts-and-the-context-map.html">Part 2</a>).</p>
+<p>Without the venue's help, Ticket Drop can only choose which mistake it risks:</p>
+<div class="table-scroll">
+<table>
+  <tr><th>The listener</th><th>The mistake it risks</th></tr>
+  <tr><td>Writes its row in the transaction that stays open during the call, as in both ways above</td><td>A sale can be reported twice</td></tr>
+  <tr><td>Another way: the listener would note "sending" in its table, and commit that note before the call. Then it would never call again for a sale in that state</td><td>A sale can stay unreported until a person looks</td></tr>
+</table>
+</div>
+
+<h2>What it costs</h2>
+<ul>
+  <li>One more table, one more lock, and the retry job of <a href="09-an-event-that-survives-a-crash.html">Part 9</a>.</li>
+  <li><p>The listener's transaction stays open during the SOAP call. So for each call it keeps a database connection and the lock. With the timeouts of <a href="11-an-anti-corruption-layer.html">Part 11</a>'s example, a call that gets no answer can take up to about 4 seconds: at most 1 to connect, and 3 to wait for the response. With a slow box office, such calls probably use up connections that the sales need, because each waiting call keeps one connection busy.</p>
+  <p>One way to limit that is a shorter read timeout. Its price: more calls end without a known result.</p></li>
+</ul>
+
+
+<h2>Traps</h2>
+<ul>
+  <li><p>If the listener writes its row after the call, and looks in its table without a lock, two instances can both find no row, and both call the box office. Every test with one thread still passes. The mistake shows only when two deliveries come at the same moment.</p>
+  </li>
+  <li>If the lock is taken while no transaction is open, for example in a listener that Spring gives no transaction of its own (<a href="08-events-inside-the-app.html">Part 8</a>), Postgres frees it at once. If the app has not started a transaction, each statement is a transaction by itself (<a href="https://www.postgresql.org/docs/18/tutorial-transactions.html">PostgreSQL's documentation</a>). This lock ends with its transaction, so it ends with the statement that took it. Then the lock protects nothing. So the lock, the look in the table and the new row belong to one transaction.</li>
+  <li>If a team writes "exactly once" into its ADR and stops there, it has skipped the window that stays open. That window lies between the box office's yes and the commit of the row. A fair ADR names that window, and says what happens to a sale that falls into it. <a href="../01-two-of-everything/09-an-adr.html">Part 9 of level 1</a> says what an ADR holds.</li>
+</ul>
+
+<dl class="terms">
+  <dt>Idempotent consumer</dt>
+  <dd>A consumer that records what it handled, in the same transaction as its own database writes. It skips what it has seen, by the message's id or by a key such as an order's number. Handling a message twice gives the same result as once.
+    <span class="avoid">Also called: idempotent receiver.</span></dd>
+  <dt>Deduplication table</dt>
+  <dd>A table of the messages that a receiver has already handled. Before it acts, the receiver looks there, and skips a repeat.</dd>
+  <dt>Exactly once</dt>
+  <dd>In practice: at-least-once delivery, plus a receiver that drops repeats. A crash between the remote yes and the local commit can still cause a repeat.</dd>
+  <dt>Advisory lock</dt>
+  <dd>A Postgres lock on a number the app chooses, not on a row. The transaction-level kind is released at commit, rollback or a dead connection. <code>pg_advisory_xact_lock</code> waits for the lock, <code>pg_try_advisory_xact_lock</code> does not.</dd>
+</dl>
+
+
+
+<details>
+  <summary>FAQ (4 questions)</summary>
+  <p><strong>The table has a primary key. Why the lock as well?</strong> With the order "call, then write the row", the key refuses a repeat only after the second call is made. With the row first, the key can do the lock's job: see "Another way: the row first" above.</p>
+  <p>The row that the "row first" way writes before the call is not the "sending" note of the table under "Where it still fails". The note is committed before the call, so the note stays when the call fails. The row is rolled back with its transaction.</p>
+  <p><strong>What happens to the lock when an instance dies?</strong> Its connection to the database ends. PostgreSQL's documentation says that advisory locks "are automatically cleaned up by the server at the end of the session", which is the life of one connection. So no lock is left behind.</p>
+  <p><strong>Why not lock a row that is already there, such as the seat's row?</strong> If the table of the seats belongs to another module, the module that reports the sales may not touch it (<a href="07-one-owner-per-table.html">Part 7</a>). An advisory lock needs no row and no table.</p>
+  <p><strong>Do the later levels keep the table of reported sales?</strong> Yes. A message queue can deliver a message twice too (level 7). So the consumer must still drop the repeats.</p>
+</details>
+
+<h2>Check yourself</h2>
+<div id="quiz"></div>
+<p>Primary source: <a href="https://microservices.io/patterns/communication-style/idempotent-consumer.html">microservices.io, Idempotent Consumer</a>. It is one short page.</p>
+<footer class="lesson-footer">
+  <p>Previous: <a href="11-an-anti-corruption-layer.html">An anti-corruption layer, SOAP stays in one module</a>. <a href="index.html">All parts of level 4</a>.</p>
+</footer>
+</main>
+<script src="../assets/quiz.js"></script>
+<script>
+renderQuiz('quiz', [
+  {
+    q: 'A listener gets each message at least once. Which of these messages is safe to handle twice, without any extra care?',
+    options: [
+      'Set this order\'s status to paid',
+      'Send a parcel to this address',
+      'Add this amount to the account',
+    ],
+    correct: 2,
+    explain: 'Setting a status gives the same result the second time: that operation is harmless to repeat. A second parcel is a second parcel, and an amount that is added twice is wrong. For such operations, the one that gets the message must drop the repeats.',
+  },
+  {
+    q: 'What is an idempotent consumer?',
+    options: [
+      'One that is sent each message only once',
+      'One that refuses a message it cannot read',
+      'One that can safely get a message twice',
+    ],
+    correct: 2,
+    explain: 'It records what it handled, and skips what it has seen. So handling a message twice gives the same result as once. It does not control how often a message is sent.',
+  },
+  {
+    q: 'What does "exactly once" mean in practice?',
+    options: [
+      'At-least-once delivery, plus dropping the repeats',
+      'At-most-once delivery, plus a retry job',
+      'One delivery, guaranteed by the network',
+    ],
+    correct: 0,
+    explain: 'The delivery never loses a message, but may repeat it. The consumer drops the repeats. Together, each message has its effect once. No network can promise a single delivery.',
+  },
+  {
+    q: 'A consumer drops repeats with a deduplication table. When does it write a message\'s row?',
+    options: [
+      'In the transaction that publishes the message',
+      'For every delivery, also one that failed',
+      'In the transaction that handles the message',
+    ],
+    correct: 2,
+    explain: 'The table lists what the consumer has handled, so the row belongs to the consumer\'s own transaction. The publisher\'s transaction writes another row, in the registry\'s table. And a delivery that failed must leave no row: otherwise the next delivery would be dropped as a repeat.',
+  },
+  {
+    q: 'A shop\'s consumer uses the customer\'s name as the key of its table of handled messages. One customer orders twice. What goes wrong?',
+    options: [
+      'Nothing: a name is the same on redelivery',
+      'The second order is dropped as a repeat',
+      'The first order is handled a second time',
+    ],
+    correct: 1,
+    explain: 'A key must be the same on every delivery of one message, and it must differ between two messages. The name passes the first test and fails the second: the second order looks like a repeat of the first, and is skipped.',
+  },
+  {
+    q: 'The listener looks in its table of handled messages, but takes no lock. What can go wrong?',
+    options: [
+      'One instance finds the other\'s row and stops',
+      'Two instances both find no row, both call',
+      'The primary key makes the second look wait',
+    ],
+    correct: 1,
+    explain: 'The listener first looks in its table, and then makes the call. Two instances can both look before either has written its row. The primary key refuses the second row only after the second call is made. The lock makes the second instance wait until the first has committed.',
+  },
+  {
+    q: 'The listener takes a lock, but keeps no table. Two deliveries of one message come in. What happens?',
+    options: [
+      'They run in turn, and both call',
+      'The second is refused by the lock',
+      'The second waits, then finds a row',
+    ],
+    correct: 0,
+    explain: 'The lock makes the two listeners run one after the other. But nothing tells the second that the first one made the call, so it calls again. The lock needs the table, and the table needs the lock.',
+  },
+  {
+    q: 'In the way that writes the row after the call, why can the listener not lock that row before the first call?',
+    options: [
+      'The row is not there yet',
+      'The table belongs to another module',
+      'Rows cannot be locked in Postgres',
+    ],
+    correct: 0,
+    explain: 'The row is written only after the call. So there is nothing to lock yet. An advisory lock is a lock on a number, with a meaning that only the app knows: it needs no row.',
+  },
+  {
+    q: 'What does the "xact" in pg_advisory_xact_lock mean for the lock?',
+    options: [
+      'The app must free it by itself',
+      'It is held until the session closes',
+      'Postgres frees it when the transaction ends',
+    ],
+    correct: 2,
+    explain: '"xact" is short for transaction. A lock of this kind is released at the end of its transaction, by commit or by rollback. The app never frees it by hand.',
+  },
+  {
+    q: 'A listener\'s advisory lock has the order\'s number as its second key. Messages for two different orders arrive at the same moment. Do they wait for each other?',
+    options: [
+      'No: each number has its own lock',
+      'Yes: only one listener may ever run',
+      'Yes: an advisory lock locks the table',
+    ],
+    correct: 0,
+    explain: 'The lock is on a pair of numbers. Two messages for the same order ask for the same pair, and wait for each other. Messages for two orders ask for two pairs, and run side by side.',
+  },
+  {
+    q: 'The other system accepts a message. The instance stops before the listener\'s transaction commits. What happens next?',
+    options: [
+      'A retry sends the same message again',
+      'The registry drops the event for good',
+      'The row is there, so nothing more',
+    ],
+    correct: 0,
+    explain: 'The row was never committed, so nothing remembers the call. The event\'s row in the registry is still open, and the next delivery makes the call again.',
+  },
+  {
+    q: 'A stop between the other system\'s yes and the listener\'s commit leads to a second report. Who can close that window for good?',
+    options: [
+      'The sender, with a much longer read timeout',
+      'The receiver, if it refuses a repeated key',
+      'The sender, with one more advisory lock around',
+    ],
+    correct: 1,
+    explain: 'It is a dual write: two systems must change, and no transaction covers both. No code on the sender\'s side alone closes the window. A receiver that refuses a second message with the same idempotency key does.',
+  },
+  {
+    q: 'A listener commits a note "sending" before its call, and never calls again for a message in that state. Which mistake does it risk?',
+    options: [
+      'A message that arrives twice',
+      'A lock that stays held',
+      'A message that stays unreported',
+    ],
+    correct: 2,
+    explain: 'If the call fails or the instance stops after the note, nothing calls again. So the message can stay unreported until a person looks. The other way, a row written after the call, risks a message that is reported twice.',
+  },
+  {
+    q: 'A listener keeps its transaction open during the call to another system. That system gets slow. What probably runs short?',
+    options: [
+      'Rows in the table of handled messages',
+      'Database connections: each waiting call keeps one',
+      'Advisory locks: Postgres has only a few',
+    ],
+    correct: 1,
+    explain: 'An open transaction keeps a connection of the pool. Each call that waits for the slow system keeps one busy, and the rest of the app needs connections from the same pool. A shorter read timeout limits that, at the price of more calls without a known result.',
+  },
+  {
+    q: 'A listener looks in its table without a lock. Every test with one thread passes. Why?',
+    options: [
+      'The test database delivers each message once',
+      'The table\'s primary key prevents the mistake',
+      'The mistake needs two deliveries at once',
+    ],
+    correct: 2,
+    explain: 'With one thread, each delivery finishes before the next one starts, so the second always finds the row. The mistake shows only when two deliveries of the same message look at the same moment.',
+  },
+  {
+    q: 'A transaction-level advisory lock is taken from a method without a transaction. How long does it last?',
+    options: [
+      'Until the instance of the app stops',
+      'Until the method of the listener returns',
+      'Only for the statement that took it',
+    ],
+    correct: 2,
+    explain: 'Without a transaction of the app\'s, each statement is a transaction by itself. The lock ends with its transaction, so it ends with the statement that took it, and protects nothing.',
+  },
+  {
+    q: 'A listener writes its row first and then makes the call, both in one transaction. A second delivery tries to insert a row with the same key. What does Postgres make it do?',
+    options: [
+      'Wait until the first transaction ends',
+      'Fail at once with an error',
+      'Insert a second row beside it',
+    ],
+    correct: 0,
+    explain: 'PostgreSQL\'s documentation: the second inserter "must wait to see if that transaction commits". So in that order, the key itself keeps the two deliveries apart. If the first transaction commits, the waiting insert then fails on the key, and the listener must read that as a repeat.',
+  },
+  {
+    q: 'A receiver could refuse a second message with the same key, and that would close the last window. Why can Ticket Drop not simply rely on that?',
+    options: [
+      'A unique index cannot refuse a second message',
+      'The venue would have to change its system',
+      'Its messages carry no value that stays equal',
+    ],
+    correct: 1,
+    explain: 'The fix lies with the receiver, and the receiver is the venue\'s box office. The venue is upstream: Ticket Drop cannot make it change its system. The messages do carry a value that stays the same on every retry, the payment\'s reference.',
+  },
+  {
+    q: 'The other system refuses the call, and the listener throws before it has written its row. What happens later?',
+    options: [
+      'A later delivery makes the call again',
+      'The row blocks every later delivery attempt',
+      'Nothing: the event is marked as done',
+    ],
+    correct: 0,
+    explain: 'The listener threw, so the event\'s row in the registry stays open. And no row says that the call was made. So the next delivery finds nothing, and tries the call again. That is what happens to the sales of an outage.',
+  },
+  {
+    q: 'A team wants to use a payment\'s reference, a text, as the key of a Postgres advisory lock. What stands in the way?',
+    options: [
+      'A text key would lock every reference',
+      'The lock takes numbers, not a text',
+      'An advisory lock needs an existing row',
+    ],
+    correct: 1,
+    explain: 'An advisory lock is a lock on one number of 64 bits, or on two of 32 bits. It needs no row, which is why it fits here. But a text does not go in as it is: the app must turn it into a number first, or lock on another value.',
+  },
+  {
+    q: 'In the way that writes the row first, the first transaction rolls back, because the other system refused the call. What happens to the second delivery, which waits at its insert?',
+    options: [
+      'It waits until a retry job runs',
+      'Its insert goes through, and it calls',
+      'Its insert fails on the taken key',
+    ],
+    correct: 1,
+    explain: 'The first row is rolled back with its transaction, so "there is no conflict" any more. The second insert goes through, and the second listener makes the call. Only when the first transaction commits does the second insert fail on the key.',
+  },
+  {
+    q: 'An ADR says "every sale is reported exactly once", and nothing more about it. What is missing?',
+    options: [
+      'The window between the yes and the commit',
+      'The pause between two runs of the job',
+      'The number that the advisory lock is using',
+    ],
+    correct: 0,
+    explain: 'Between the other system\'s yes and the commit of the row, a stop or a timeout leads to a second report. A fair ADR names that window, and says what happens to a sale that falls into it.',
+  },
+]);
+</script>
+</body>
+</html>

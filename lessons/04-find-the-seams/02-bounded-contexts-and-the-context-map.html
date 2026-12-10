@@ -1,0 +1,411 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bounded contexts and the context map: Find the Seams, level 4</title>
+<link rel="stylesheet" href="../assets/style.css">
+<link rel="stylesheet" href="../assets/diagrams.css">
+</head>
+<body>
+<main>
+<header class="lesson-header">
+  <p class="kicker">Level 4, Find the Seams &middot; part 2 of 12 &middot; about 25 minutes</p>
+  <h1>Bounded contexts and the context map</h1>
+</header>
+<p class="steps" data-steps="2">You need this for: step 2 of level 4.</p>
+
+
+<h2>The problem: one word, three meanings</h2>
+<p>In Ticket Drop, the same few classes and tables serve every use. One table holds the seats, for everybody who has to do with a seat. The NexEd page asks whether one meaning is enough: "Does the same word mean the same thing for a visitor, for the organiser and for the box office?"</p>
+<p>To see what that question is after, take another business, a web shop. Ask three of its people what a product is.</p>
+<ul>
+  <li>For the person who fills the shop's pages, a product is a page with a name, a photo and a price.</li>
+  <li>For whoever handles an order, a product is a line in that order: what the customer bought, and for which price.</li>
+  <li>For the person in the warehouse, a product is a box on a shelf, with a count.</li>
+</ul>
+<p>If the code serves all three with one type <code>Product</code>, that type gets fields and rules for everybody. Then a change for the warehouse can break the shop's pages, and nobody dares to touch the type any more.</p>
+
+<h2>The idea: a border around each meaning</h2>
+<p>Domain-driven design, DDD for short (<a href="01-event-storming.html">Part 1</a>), has a name for such a part. A <strong>bounded context</strong> is a part of the system inside which each word has one meaning. Inside it, there is one model: one set of types and rules for each thing. In the web shop's context "catalogue", a product is a page with a name, a photo and a price, and nothing else.</p>
+<p>Martin Fowler: "DDD divides up a large system into Bounded Contexts, each of which can have a unified model" (<a href="https://martinfowler.com/bliki/BoundedContext.html">Bounded Context</a>). He names two words that cause this trouble again and again: "Customer" and "Product".</p>
+<p>The words inside one context are its <strong>ubiquitous language</strong>. The business and the team share these words, and use them the same way in talk, in documents and in code. "Ubiquitous" means "found everywhere". Here that is everywhere inside the one context, not everywhere in the company.</p>
+<figure class="diagram">
+<svg viewBox="0 0 640 150" role="img" aria-labelledby="d2-title">
+  <title id="d2-title">The word product in three bounded contexts of a web shop. In the catalogue, a product is a page with a name, a photo and a price. In order, a product is a line in an order: what was bought, and for which price. In inventory, a product is a box on a shelf, with a count.</title>
+  <rect x="10" y="10" width="196" height="118" rx="6" class="dg-box" />
+  <text x="108" y="34" text-anchor="middle" class="dg-label">catalogue</text>
+  <text x="108" y="64" text-anchor="middle" class="dg-muted">a product is</text>
+  <text x="108" y="86" text-anchor="middle" class="dg-text">a page with a name,</text>
+  <text x="108" y="106" text-anchor="middle" class="dg-text">a photo and a price</text>
+
+  <rect x="222" y="10" width="196" height="118" rx="6" class="dg-box" />
+  <text x="320" y="34" text-anchor="middle" class="dg-label">order</text>
+  <text x="320" y="64" text-anchor="middle" class="dg-muted">a product is</text>
+  <text x="320" y="86" text-anchor="middle" class="dg-text">a line in an order:</text>
+  <text x="320" y="106" text-anchor="middle" class="dg-text">what was bought</text>
+
+  <rect x="434" y="10" width="196" height="118" rx="6" class="dg-box" />
+  <text x="532" y="34" text-anchor="middle" class="dg-label">inventory</text>
+  <text x="532" y="64" text-anchor="middle" class="dg-muted">a product is</text>
+  <text x="532" y="86" text-anchor="middle" class="dg-text">a box on a shelf,</text>
+  <text x="532" y="106" text-anchor="middle" class="dg-text">with a count</text>
+</svg>
+<figcaption>In a web shop, the word "product" has three meanings, and each bounded context keeps its own. In the catalogue, a product is a page with a name, a photo and a price. In the context "order", a product is a line in an order: what was bought. In inventory, the context of the warehouse, a product is a box on a shelf, with a count.</figcaption>
+</figure>
+
+<h2>How to find the borders</h2>
+<p>The NexEd page gives two questions.</p>
+<ol>
+  <li><p><strong>Where do the words change?</strong> Write down the events of the business in time order, as event storming does (<a href="01-event-storming.html">Part 1</a>). Then look at the words. The page: "Where somebody uses a word differently, or needs different facts about the same thing, something probably changes hands." In the web shop: where the shop's pages hand an order over to the warehouse, "product" stops meaning a page and starts meaning a box on a shelf.</p></li>
+  <li><p><strong>Who owns each fact?</strong> For each fact, one context may change it. The others only ask for it. In the web shop, take the count of teapots on the shelf: only inventory changes it, and order asks inventory for it. The NexEd page ties this question to the first one: if two people give different answers to "what is a seat?", it says, "you may be looking at two contexts".</p></li>
+</ol>
+<p>The second question has a name: data ownership. <a href="07-one-owner-per-table.html">Part 7</a> turns it into a rule for tables.</p>
+
+<h2>An example: five contexts for a web shop</h2>
+<p>One way to cut the web shop, with what each context owns and its own words:</p>
+<div class="table-scroll">
+<table>
+  <tr><th>Context</th><th>Owns</th><th>Its words</th></tr>
+  <tr><td>catalogue</td><td>The products as the shop shows them: names, photos, prices</td><td>A product is a page with a name, a photo and a price.</td></tr>
+  <tr><td>order</td><td>The baskets, the orders and the invoices</td><td>A product is a line in an order. An order is open, completed or cancelled.</td></tr>
+  <tr><td>inventory</td><td>How many of each product the warehouse has</td><td>A product is a box on a shelf, with a count.</td></tr>
+  <tr><td>payments</td><td>The payments and the refunds, each with its state</td><td>A payment is asked for, received or declined.</td></tr>
+  <tr><td>shipping</td><td>The list of the parcels that it booked with the carrier</td><td>A parcel, with a weight and an address.</td></tr>
+</table>
+</div>
+<p>Ticket Drop's contexts are yours to find, with the two questions above. The NexEd page asks for them in a file, the context map: "each context, what it owns, who it talks to, and the words you agree on". Its criteria ask for at least three contexts.</p>
+
+<h2>The choice: how many contexts</h2>
+<ul>
+  <li><strong>Too few:</strong> one model serves several meanings again, and the problem of the one type <code>Product</code> comes back.</li>
+  <li><strong>Too many:</strong> every feature crosses a border between two contexts. Each crossing costs a call or an event (below), or a fact stored twice, such as a product's name that an order line keeps beside the catalogue's (<a href="07-one-owner-per-table.html">Part 7</a>).</li>
+</ul>
+<p>The test for a border stays the same: do the words or the rules change here? A context is not a table, not a class and not a screen.</p>
+
+<h2>The context map: who talks to whom, and how</h2>
+<p>The five contexts of the web shop cannot work alone. The context "order" needs a price from the catalogue and money from payments. And shipping, the context that talks to the carrier, must hear of every completed order.</p>
+<p>If every context reaches into every other one, the borders mean nothing. So for each pair, a team decides two things: who depends on whom, and how the two talk.</p>
+<p>A <strong>context map</strong> is one picture of every context, and of how each pair of contexts relates (<a href="https://github.com/ddd-crew/context-mapping">Context Mapping</a>, a page of DDD Crew, a group that shares DDD material on GitHub).</p>
+<p>A context map can also be a document, as the NexEd page asks: a list of the contexts, and for each one what it owns, whom it talks to and its words.</p>
+<figure class="diagram">
+<svg viewBox="0 0 640 176" role="img" aria-labelledby="d3-title">
+  <title id="d3-title">Three relations from a context map of a web shop. Order calls the catalogue: the catalogue is upstream of order. Order announces an event, and the context shipping listens: order is upstream of shipping. The context shipping calls the carrier's system with SOAP: the carrier is upstream of shipping.</title>
+  <defs>
+    <marker id="d3-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" class="dg-arrow" />
+    </marker>
+  </defs>
+  <rect x="10" y="40" width="120" height="50" rx="4" class="dg-box" />
+  <text x="70" y="70" text-anchor="middle" class="dg-label">catalogue</text>
+
+  <text x="155" y="32" text-anchor="middle" class="dg-muted">a call</text>
+  <path d="M 178 65 L 132 65" class="dg-line" marker-end="url(#d3-arrow)" />
+
+  <rect x="180" y="40" width="120" height="50" rx="4" class="dg-box" />
+  <text x="240" y="70" text-anchor="middle" class="dg-label">order</text>
+
+  <text x="325" y="32" text-anchor="middle" class="dg-muted">an event</text>
+  <path d="M 300 65 L 348 65" class="dg-line dg-dashed" marker-end="url(#d3-arrow)" />
+
+  <rect x="350" y="40" width="120" height="50" rx="4" class="dg-box" />
+  <text x="410" y="70" text-anchor="middle" class="dg-label">shipping</text>
+
+  <text x="495" y="32" text-anchor="middle" class="dg-muted">a SOAP call</text>
+  <path d="M 470 65 L 518 65" class="dg-line" marker-end="url(#d3-arrow)" />
+
+  <rect x="520" y="40" width="110" height="50" rx="10" class="dg-box" />
+  <text x="575" y="62" text-anchor="middle" class="dg-label">Carrier</text>
+  <text x="575" y="80" text-anchor="middle" class="dg-muted">another company</text>
+
+  <text x="70" y="116" text-anchor="middle" class="dg-accent">upstream</text>
+  <text x="240" y="116" text-anchor="middle" class="dg-muted">downstream of the catalogue,</text>
+  <text x="240" y="132" text-anchor="middle" class="dg-muted">upstream of shipping</text>
+  <text x="410" y="116" text-anchor="middle" class="dg-muted">downstream</text>
+  <text x="410" y="132" text-anchor="middle" class="dg-muted">of both neighbours</text>
+  <text x="575" y="116" text-anchor="middle" class="dg-accent">upstream</text>
+
+  <path d="M 12 160 L 44 160" class="dg-line" marker-end="url(#d3-arrow)" />
+  <text x="52" y="164" class="dg-muted">a call, from the one that asks</text>
+  <path d="M 262 160 L 294 160" class="dg-line dg-dashed" marker-end="url(#d3-arrow)" />
+  <text x="302" y="164" class="dg-muted">an event, from the one that announces</text>
+</svg>
+<figcaption>Here are three relations from a context map of the web shop. The context "order" calls the catalogue and waits for the result. Order announces each completed order as an event, and the context shipping listens. Shipping calls the carrier's system, which speaks SOAP. In each pair, the upstream side is the one that the other depends on. So the catalogue is upstream of order, order is upstream of shipping, and the carrier is upstream of shipping too.</figcaption>
+</figure>
+
+<h2>How to read it: upstream and downstream</h2>
+<p>Of two contexts, the <strong>upstream</strong> one is the one that the other depends on. The other one is <strong>downstream</strong>. The picture behind the words is a river: a change upstream reaches the downstream side, and not the other way round.</p>
+<ul>
+  <li>In the web shop, the catalogue is upstream of order. If the catalogue changes what it offers, order must follow.</li>
+  <li>The venue's box office is upstream of Ticket Drop. The venue will not change its system for one ticket shop. So Ticket Drop follows whatever the venue decides.</li>
+</ul>
+
+<h2>The choice for each pair: a call or an event</h2>
+<p>The NexEd page gives the question to ask. What does the second context need from the first: "Is that a fact, a question, or a command?" In the web shop:</p>
+<div class="table-scroll">
+<table>
+  <tr><th>What is needed</th><th>Example</th><th>How the two talk</th></tr>
+  <tr><td>A question, and the result is needed now</td><td>Before order takes a customer's money: "what does this teapot cost today?"</td><td>A call: order asks the catalogue and waits</td></tr>
+  <tr><td>A command, and the result is needed now</td><td>Before the payment: "keep one teapot apart for this order"</td><td>A call: order asks inventory and waits, because the last teapot may be gone</td></tr>
+  <tr><td>A fact that others may react to later</td><td>"An order was completed"</td><td>An event: order announces it, and does not know who listens</td></tr>
+</table>
+</div>
+<p>What each way costs:</p>
+<div class="table-scroll">
+<table>
+  <tr><th></th><th>A call</th><th>An event</th></tr>
+  <tr><td>Who knows whom</td><td>The caller knows the one that it calls</td><td>The one that announces knows nobody</td></tr>
+  <tr><td>When</td><td>Now: the caller waits</td><td>A moment later</td></tr>
+  <tr><td>If the other side is down</td><td>The caller fails too</td><td>The one that announces goes on</td></tr>
+  <tr><td>The price</td><td>The two are tied together</td><td>For a moment, the listener does not know the fact yet</td></tr>
+</table>
+</div>
+<p>No way is free. The web shop could also tell shipping with a call, inside the payment. Then shipping would hear of the order at once, and a carrier that is down would stop the payments.</p>
+<p>For each pair of Ticket Drop's contexts, the choice is yours, by the same question and the same costs. <a href="08-events-inside-the-app.html">Part 8</a> builds an event in code.</p>
+
+<h2>The choice for the downstream side: follow, or translate</h2>
+<p>The venue's box office has words of its own, such as a performance code for each concert, and a seat given as a row and a seat number. The venue is upstream, so it will not change its words for Ticket Drop. Ticket Drop is the downstream side, and it has two ways to live with those words.</p>
+<p>Ticket Drop can follow: it takes over the venue's words as they are. That costs no code, but then the venue's words spread through Ticket Drop's code. Or Ticket Drop can translate: it puts a translator at the border, so the venue's words stay in one place. That costs code. DDD calls such a translator an anti-corruption layer (<a href="11-an-anti-corruption-layer.html">Part 11</a>).</p>
+<p>The NexEd page asks for the second way: a module that keeps the box office's vocabulary "out of the rest of your code".</p>
+
+<h2>Traps</h2>
+<ul>
+  <li>If a team cuts by technology, into controllers, services and repositories, and calls these parts contexts, no word changes its meaning between them. So these parts are not contexts, but layers inside one context, which <a href="03-inside-a-module.html">Part 3</a> calls tiers.</li>
+  <li>If a team makes one context per table, it cuts where no meaning changes. A web shop's tables <code>orders</code> and <code>order_lines</code> are two tables in one language: the order's.</li>
+  <li>If two contexts share one class <code>Product</code> "so that nothing is written twice", that class must serve both meanings again. The better way: each context keeps its own small type, and translates at the border.</li>
+  <li><p>If an arrow means "uses" in one place of a map and "data flows to" in another, nobody can read who depends on whom. So a clear map gives each kind of arrow one meaning, and says which one.</p>
+  </li>
+  <li>If two contexts call each other, neither can change or be tested without the other. The fix: one of the two calls becomes an event, or the part that both need moves into one of the two contexts. The test of the module borders in <a href="06-a-modular-monolith.html">Part 6</a> finds such a cycle: two modules that depend on each other.</li>
+  <li>If a team makes every relation an event "to keep things loose", a context that needs a result now has nothing to wait for. A web shop cannot take a customer's money first and learn the price later.</li>
+</ul>
+
+<dl class="terms">
+  <dt>Bounded context</dt>
+  <dd>The part of the system where one model, and one meaning per word, holds. Where a word changes meaning, there is a border.</dd>
+  <dt>Ubiquitous language</dt>
+  <dd>The words the business and the team share inside one context, used the same way in talk, docs and code.</dd>
+  <dt>Context map</dt>
+  <dd>A picture of all contexts and how each pair relates: who supplies data, who listens, where a translator sits.</dd>
+  <dt>Upstream and downstream</dt>
+  <dd>Of two contexts, the upstream one is the one that the other depends on. A change upstream reaches the downstream side, and not the other way round.</dd>
+</dl>
+
+
+
+<details>
+  <summary>FAQ (2 questions)</summary>
+  <p><strong>Is a bounded context the same as a module, or as a microservice?</strong> No. A context is a border in the meaning of words. A module or a service is a way to build that border in code. In this level, each context becomes a module of one app (<a href="06-a-modular-monolith.html">Part 6</a>). Elsewhere, a context can be a service of its own.</p>
+  <p><strong>Which other relations does DDD name?</strong> Three of them come up often (DDD Crew's page):</p>
+  <ul>
+    <li>Conformist: the downstream side takes over the upstream side's model as it is, without a translator. It is the way called "follow" above.</li>
+    <li>Open-host service: the upstream side offers one open protocol to everybody who wants to integrate with it. A team does that when many other teams use its system, so that it does not have to build one translation for each of them.</li>
+    <li>Shared kernel: two teams share one small part of the model, and change it only together. It probably fits best where a part must mean exactly the same to both teams. Its price: neither team changes that part without the other.</li>
+  </ul>
+</details>
+
+<h2>Check yourself</h2>
+<div id="quiz"></div>
+<p>Primary source: <a href="https://martinfowler.com/bliki/BoundedContext.html">Martin Fowler, Bounded Context</a>. It is one short page.</p>
+
+<hr>
+<footer class="lesson-footer">
+  <p>Previous: <a href="01-event-storming.html">Event storming, write down what happens</a>. Next: <a href="03-inside-a-module.html">Inside a module, three tiers with a repository and DTOs</a>. <a href="index.html">All parts of level 4</a>.</p>
+</footer>
+</main>
+<script src="../assets/quiz.js"></script>
+<script>
+renderQuiz('quiz', [
+  {
+    q: 'What decides where the border of a bounded context is?',
+    options: [
+      'Where a word changes its meaning',
+      'Where one table ends, another starts',
+      'Where one screen ends, another starts',
+    ],
+    correct: 0,
+    explain: 'A bounded context is a part of the system inside which each word has one meaning. Where a word changes its meaning, or a rule changes, there is a border. A context is not a table and not a screen: two tables, or two screens, can share one language.',
+  },
+  {
+    q: 'A hospital\'s planners and its billing office both say "patient", and mean different things. What does a ubiquitous language ask for?',
+    options: [
+      'One meaning per word, inside each context',
+      'One meaning per word, across the hospital',
+      'New words, so that nothing is shared',
+    ],
+    correct: 0,
+    explain: '"Ubiquitous" means everywhere inside one context, not everywhere in the company. The planners keep their meaning of "patient", and the billing office keeps its own. Inside each context, talk, documents and code use the word in one way.',
+  },
+  {
+    q: 'In a web shop, the warehouse\'s code and the order code both change the count of a product in stock. By the rule of data ownership, what should change?',
+    options: [
+      'Each context keeps its own separate count',
+      'One context changes it, the other asks',
+      'Both change it, inside one shared transaction',
+    ],
+    correct: 1,
+    explain: 'For each fact, one context may change it, and the others only ask for it. A shared transaction keeps two writes together, but the count still has two owners. And two separate counts are two facts that can disagree.',
+  },
+  {
+    q: 'A team cuts a small app into fifteen bounded contexts. What is the likely price?',
+    options: [
+      'Each context must run separately',
+      'One model serves many meanings',
+      'Every feature crosses several borders',
+    ],
+    correct: 2,
+    explain: 'With too many contexts, every feature crosses a border, and each crossing costs a call, an event or a fact stored twice. One model for many meanings is the price of too few contexts. And a context is a border in meaning: nothing says that it must run on its own.',
+  },
+  {
+    q: 'A team makes one bounded context for each database table. Why is that a mistake?',
+    options: [
+      'A context must own two tables',
+      'Tables cannot belong to a context',
+      'Two tables can share one language',
+    ],
+    correct: 2,
+    explain: 'A border is where the words or the rules change, and that often does not happen between two tables. A web shop\'s orders and order lines are two tables in one language. A context is not a table, not a class and not a screen.',
+  },
+  {
+    q: 'A team cuts its app into "controllers", "services" and "repositories", and calls these three parts bounded contexts. What is wrong?',
+    options: [
+      'No word changes meaning between those parts',
+      'Three contexts are too few for DDD',
+      'A context may not hold a controller',
+    ],
+    correct: 0,
+    explain: 'That cut follows the technology. A controller, a service and a repository for orders all mean the same thing by "order". So these parts are layers inside one context, not contexts.',
+  },
+  {
+    q: 'A web shop books its parcels by calling a carrier\'s system. In the words of a context map, which side is upstream?',
+    options: [
+      'Neither one: the two only exchange messages',
+      'The shop, because it makes the calls',
+      'The carrier: the shop depends on it',
+    ],
+    correct: 2,
+    explain: 'The upstream side is the one that the other depends on. The shop needs the carrier\'s system, and must follow when the carrier changes it. Who makes the call does not decide it: here the caller is the downstream side.',
+  },
+  {
+    q: 'Before a web shop takes a customer\'s money, its order code gets the product\'s price from the catalogue. A call or an event?',
+    options: [
+      'A call: the result is needed right now',
+      'An event: the catalogue may be down sometimes',
+      'An event: the two parts then stay loose',
+    ],
+    correct: 0,
+    explain: 'The order code cannot take the money first and learn the price later. It needs the result now, so it asks and waits. An event is for a fact that others may react to later.',
+  },
+  {
+    q: 'A bank\'s marketing system wants to hear of each new account, and it is sometimes down. Which way keeps the opening of accounts working?',
+    options: [
+      'An event: the announcer does not wait',
+      'A call: both sides stay loosely tied',
+      'A call: the caller gets the result',
+    ],
+    correct: 0,
+    explain: 'A new account is a fact that marketing may react to later. With an event, the code that opens the account announces it and goes on, also when marketing is down. With a call, the caller fails when the other side is down, and a call ties the two together.',
+  },
+  {
+    q: 'What does an event cost, compared with a call?',
+    options: [
+      'The announcer must know every single listener',
+      'For a moment, the listener is behind',
+      'The announcer fails when a listener fails',
+    ],
+    correct: 1,
+    explain: 'The listener hears the fact a moment later, so for that moment the two sides do not agree. The other two options are costs of a call: the caller knows the one that it calls, and fails when that one is down.',
+  },
+  {
+    q: 'A small shop takes over its carrier\'s field names in all of its own code. Which choice is that, and what does it cost?',
+    options: [
+      'Follow: the carrier must now adapt',
+      'Follow: the carrier\'s words spread everywhere',
+      'Translate: one more layer to write',
+    ],
+    correct: 1,
+    explain: 'To follow costs no code at the border. But the carrier\'s words are now in every part of the shop, so a change at the carrier means changes all over. To translate costs code, and keeps the other side\'s words in one place.',
+  },
+  {
+    q: 'In a web shop, the warehouse says "the box on shelf C4", and the shop\'s pages say "the teapot for 25 euro". Both mean a product. What should the code do?',
+    options: [
+      'Give the shared Product class both fields',
+      'Make the pages use the warehouse words',
+      'Let each context keep its own type',
+    ],
+    correct: 2,
+    explain: 'One shared class would have to serve both meanings, and a change for one side could break the other. Each context keeps its own small type, and one place translates at the border.',
+  },
+  {
+    q: 'Two bounded contexts call each other. What is one way out?',
+    options: [
+      'Let both of them share one database table',
+      'Turn one of the calls into an event',
+      'Add a second call in the other direction',
+    ],
+    correct: 1,
+    explain: 'While both call each other, neither can change or be tested without the other. If one call becomes an event, the announcer no longer knows the listener. The other way out: the part that both need moves into one of the two contexts.',
+  },
+  {
+    q: 'On one context map, some arrows mean "calls" and others mean "data flows to". A reader sees an arrow from order to shipping. What can the reader conclude?',
+    options: [
+      'Shipping depends on order, as arrows show',
+      'Order depends on shipping, as arrows show',
+      'Nothing sure: the arrow has two meanings',
+    ],
+    correct: 2,
+    explain: 'If the arrow means "calls", order depends on shipping. If it means "data flows to", shipping depends on order. The map does not say which. A clear map gives each kind of arrow one meaning, and says which one.',
+  },
+  {
+    q: 'Is a bounded context the same as a microservice?',
+    options: [
+      'No: a context is a border in meaning',
+      'Yes: both are packages inside the one app',
+      'Yes: every context runs as its own service',
+    ],
+    correct: 0,
+    explain: 'A context is a border in the meaning of words. A module or a service is a way to build that border in code. One context can be a module inside one app, or a service of its own.',
+  },
+  {
+    q: 'Before a payment, a web shop\'s order code asks the warehouse\'s code to keep one product apart. The last one may just have been sold. What fits?',
+    options: [
+      'An event: the two stay loosely tied',
+      'A call: order must know the outcome',
+      'An event: the warehouse may be down',
+    ],
+    correct: 1,
+    explain: 'This is a command whose result is needed now: the last product may be gone, and then the payment must not start. So the order code asks and waits. An event has no result to wait for, whatever it gains in looseness.',
+  },
+  {
+    q: 'The NexEd page asks for a context map as a file. What does that file hold for each context?',
+    options: [
+      'Its controller, its service and all its repository classes',
+      'Its classes and its tables, each with its fields',
+      'What it owns, whom it talks to, its words',
+    ],
+    correct: 2,
+    explain: 'The page: "each context, what it owns, who it talks to, and the words you agree on". Classes, tables and tiers are how a context is built later. The map is about the business: its facts, its words and its relations.',
+  },
+  {
+    q: 'Two teams both use one small part of the model, and neither changes it without the other. Which relation of DDD is that?',
+    options: [
+      'Open-host service',
+      'Anti-corruption layer',
+      'Shared kernel',
+    ],
+    correct: 2,
+    explain: 'A shared kernel fits a part that must mean exactly the same to both teams. Its price: neither team changes that part without the other. An open-host service is one open protocol for everybody, and an anti-corruption layer is a translator on the downstream side.',
+  },
+  {
+    q: 'The venue\'s box office is upstream of Ticket Drop. What follows from that?',
+    options: [
+      'Ticket Drop adapts when the venue changes',
+      'Each side waits for the other one',
+      'The venue adapts when Ticket Drop changes',
+    ],
+    correct: 0,
+    explain: 'Ticket Drop depends on the venue\'s system, and the venue will not change it for one ticket shop. So a change at the venue reaches Ticket Drop, and not the other way round. That is why Ticket Drop has to choose between following the venue\'s words and translating them.',
+  },
+]);
+</script>
+</body>
+</html>

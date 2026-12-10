@@ -1,0 +1,402 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>An anti-corruption layer, SOAP stays in one module: Find the Seams, level 4</title>
+<link rel="stylesheet" href="../assets/style.css">
+<link rel="stylesheet" href="../assets/diagrams.css">
+</head>
+<body>
+<main>
+<header class="lesson-header">
+  <p class="kicker">Level 4, Find the Seams &middot; part 11 of 12 &middot; about 26 minutes</p>
+  <h1>An anti-corruption layer, SOAP stays in one module</h1>
+</header>
+<p class="steps" data-steps="6">You need this for: step 6 of level 4.</p>
+
+
+<h2>The problem: the venue speaks another language</h2>
+<p>The venue's box office wants to hear of each sale in its own words:</p>
+<div class="table-scroll">
+<table>
+  <tr><th>Ticket Drop says</th><th>The box office says</th></tr>
+  <tr><td>Concert number 1</td><td>Performance code <code>PBOA-001</code></td></tr>
+  <tr><td>Seat <code>B12</code></td><td>Row <code>B</code>, number <code>12</code></td></tr>
+  <tr><td>The customer</td><td>The buyer name</td></tr>
+  <tr><td>JSON over HTTP</td><td>SOAP: XML in an envelope</td></tr>
+</table>
+</div>
+<p>The venue's codes are listed at the top of the source file of the pretend box office, in the starter's folder <code>infra</code>: concert 1 is <code>PBOA-001</code>.</p>
+<p>Say these words get into the rest of the code: a column <code>performance_code</code> in a table, or a field <code>seatRow</code> in the event that announces a sale. Then Ticket Drop's model is shaped by the venue's. A change at the venue, or a second venue with other codes, means changes all over the app.</p>
+
+<h2>The idea: one translator at the border</h2>
+<p>One module stands between Ticket Drop and the venue's box office. On one side of the module are the venue's words, on the other side Ticket Drop's words, and the module translates between them. No word of the venue's language gets past the module.</p>
+<p>Domain-driven design calls such a translator an <strong>anti-corruption layer</strong>. Eric Evans named it. Ticket Drop depends on the venue's box office, so Ticket Drop is the downstream side (<a href="02-bounded-contexts-and-the-context-map.html">Part 2</a>). The downstream side builds "an isolating layer". That layer offers what the other system can do "in terms of your own domain model" (Evans's DDD Reference, quoted on <a href="https://github.com/ddd-crew/context-mapping">Context Mapping</a>, a page of the group DDD Crew on GitHub).</p>
+<p>The NexEd page asks for exactly this: report every sale "from a module of its own, so that SOAP stays inside it".</p>
+<figure class="diagram">
+<svg viewBox="0 0 640 186" role="img" aria-labelledby="d12-title">
+  <title id="d12-title">An anti-corruption layer. On the left, a sale in Ticket Drop's words: concert 1, seat B12, customer anna. In the middle, a module of its own translates. On the right, the same sale in the venue's words: PerformanceCode PBOA-001, SeatRow B, SeatNumber 12, BuyerName anna. From there it goes to the venue's box office.</title>
+  <defs>
+    <marker id="d12-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" class="dg-arrow" />
+    </marker>
+  </defs>
+  <text x="10" y="20" class="dg-muted">Ticket Drop's words</text>
+  <rect x="10" y="30" width="150" height="110" rx="4" class="dg-box" />
+  <text x="22" y="54" class="dg-mono">concert: 1</text>
+  <text x="22" y="76" class="dg-mono">seat: B12</text>
+  <text x="22" y="98" class="dg-mono">customer: anna</text>
+  <path d="M 160 85 L 188 85" class="dg-line" marker-end="url(#d12-arrow)" />
+
+  <rect x="190" y="30" width="120" height="110" rx="4" class="dg-core" />
+  <text x="250" y="76" text-anchor="middle" class="dg-label">a module</text>
+  <text x="250" y="94" text-anchor="middle" class="dg-label">of its own</text>
+  <text x="250" y="116" text-anchor="middle" class="dg-accent">translates</text>
+  <path d="M 310 85 L 338 85" class="dg-line" marker-end="url(#d12-arrow)" />
+
+  <text x="340" y="20" class="dg-muted">the venue's words</text>
+  <rect x="340" y="30" width="190" height="110" rx="4" class="dg-box" />
+  <text x="352" y="54" class="dg-mono">PerformanceCode: PBOA-001</text>
+  <text x="352" y="76" class="dg-mono">SeatRow: B</text>
+  <text x="352" y="98" class="dg-mono">SeatNumber: 12</text>
+  <text x="352" y="120" class="dg-mono">BuyerName: anna</text>
+  <path d="M 530 85 L 548 85" class="dg-line" marker-end="url(#d12-arrow)" />
+
+  <rect x="550" y="56" width="82" height="58" rx="10" class="dg-box" />
+  <text x="591" y="81" text-anchor="middle" class="dg-text">Box</text>
+  <text x="591" y="99" text-anchor="middle" class="dg-text">office</text>
+
+  <text x="250" y="168" text-anchor="middle" class="dg-muted">the venue's words exist only inside this module</text>
+</svg>
+<figcaption>A module of its own takes a sale in Ticket Drop's words, such as concert 1 and seat B12. It sends the sale on in the venue's words: PerformanceCode PBOA-001, SeatRow B, SeatNumber 12. The venue's words exist only inside this module.</figcaption>
+</figure>
+<p>How Ticket Drop's layer does that is your work. So the code in the rest of this part comes from another business: the web shop of the earlier parts. Its module shipping books each parcel with a carrier, another company whose old system speaks SOAP too. The carrier wants the order's number in its own form (order 1042 becomes <code>SHOP-1042</code>), the street and the house number apart, and a code for the country.</p>
+
+<h2>SOAP and WSDL, in short</h2>
+<ul>
+  <li><strong>SOAP</strong> is a protocol for calls between systems. Every message is an XML document: "a mandatory SOAP envelope, an optional SOAP header, and a mandatory SOAP body" (<a href="https://www.w3.org/TR/2000/NOTE-SOAP-20000508/">W3C, SOAP 1.1</a>). The data is in the body.</li>
+  <li>The message travels in an HTTP <code>POST</code>. An error comes back as an element <code>Fault</code> in the body of the response.</li>
+  <li><strong>WSDL</strong> is the contract of a SOAP service: an XML file that describes the service's operations, the fields of each message, and the service's address (<a href="https://www.w3.org/TR/2001/NOTE-wsdl-20010315">W3C, WSDL 1.1</a>). A WSDL file does for a SOAP service what an OpenAPI file does for a REST API.</li>
+</ul>
+<p>This is a booking as the web shop's carrier wants it, with the translated values marked:</p>
+<pre><code>&lt;soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/"&gt;&lt;soap:Body&gt;
+&lt;BookShipment xmlns="urn:carrier:shipments"&gt;
+  &lt;Reference&gt;<mark>SHOP-1042</mark>&lt;/Reference&gt;
+  &lt;Street&gt;<mark>Dorpsstraat</mark>&lt;/Street&gt;
+  &lt;HouseNumber&gt;<mark>12</mark>&lt;/HouseNumber&gt;
+  &lt;CountryCode&gt;<mark>NL</mark>&lt;/CountryCode&gt;
+&lt;/BookShipment&gt;
+&lt;/soap:Body&gt;&lt;/soap:Envelope&gt;</code></pre>
+<p>The envelope and the body are the wrapping that every SOAP message has. Inside them, <code>BookShipment</code> is the operation that is called. Its four fields carry the booking under the carrier's names. The shop's order 1042 has become <code>SHOP-1042</code>. Its address "Dorpsstraat 12" has become a street and a house number, and "Netherlands" has become <code>NL</code>. Each <code>xmlns</code> names the vocabulary that its elements belong to. The envelope's is SOAP's own, and it is the same in every SOAP 1.1 message. That of <code>BookShipment</code> is the carrier's: the <code>targetNamespace</code> at the top of its WSDL.</p>
+<p>The box office's own message is described in its WSDL, at the address that the NexEd page gives. Reading that file comes first: it names the operation, its fields and where to send it.</p>
+
+<h2>The translation: a lookup and three lines</h2>
+<p>Here is one way, for the web shop. A lookup turns a country's name into the carrier's code:</p>
+<pre><code>private static final Map&lt;String, String&gt; COUNTRY_CODES =
+        Map.of(<mark>"Netherlands", "NL"</mark>, "Belgium", "BE");</code></pre>
+<ul>
+  <li><code>COUNTRY_CODES</code>: "Netherlands" is <code>NL</code>, "Belgium" is <code>BE</code>. This map is the only place where the two ways of naming a country meet.</li>
+</ul>
+<p>And in the class that builds the message, three lines take the address apart:</p>
+<pre><code>int space = address.lastIndexOf(' ');
+String street = <mark>address.substring(0, space)</mark>;
+String houseNumber = <mark>address.substring(space + 1)</mark>;</code></pre>
+<ul>
+  <li><code>address.lastIndexOf(' ')</code>: finds the last space in <code>Dorpsstraat 12</code>.</li>
+  <li><code>address.substring(0, space)</code>: everything before that space: the street.</li>
+  <li><code>address.substring(space + 1)</code>: everything after it: the house number.</li>
+</ul>
+<p>These few lines hold the translation into the carrier's language. So they are worth a test of their own. For example: the test passes in the address <code>Dorpsstraat 12</code>, and looks for the street <code>Dorpsstraat</code> and the house number <code>12</code> in the XML. Such a test needs no carrier.</p>
+<p>For Ticket Drop, the table at the top of this part lists what its layer must translate.</p>
+
+<h2>The choice: generate the client, or write the envelope</h2>
+<div class="table-scroll">
+<table>
+  <tr><th></th><th>Generate from the WSDL</th><th>Write the envelope by hand</th></tr>
+  <tr><td>How</td><td>A tool reads the WSDL and writes Java classes for each message and each operation. The tool <a href="https://docs.oracle.com/javase/8/docs/technotes/tools/unix/wsimport.html"><code>wsimport</code></a> is one. It came with the JDK up to Java 10. Since Java 11 it is no longer part of the JDK (<a href="https://openjdk.org/jeps/320">JEP 320</a>), so a library brings it. The code then calls a Java method that is named after the operation, and the generated classes build the envelope, send it and read the response</td><td>The XML is a text with gaps for the values, sent with the app's usual HTTP client</td></tr>
+  <tr><td>The gain</td><td>Typed code that follows the contract</td><td>No extra library, and a dozen lines that anybody can read</td></tr>
+  <tr><td>The cost</td><td>A library, and one more step in the build. The generated classes carry the other system's names, so they too must stay inside the module that translates</td><td>The team must escape the values and read the response itself. And nothing notices when the other side changes the contract</td></tr>
+</table>
+</div>
+<p>To escape a value means to replace the characters that XML reads as markup. A buyer called <code>Bob &amp; Co</code> must go into the envelope as <code>Bob &amp;amp; Co</code>.</p>
+
+
+<h2>The layer is an adapter, and the module is closed</h2>
+<p>Inside the web shop's module shipping, a listener hears each <code>OrderCompleted</code>, the event of <a href="08-events-inside-the-app.html">Part 8</a>, and hands it to one interface, in the shop's words. The interface returns the carrier's number for the parcel:</p>
+<pre><code>interface Carrier {
+    String bookShipment(OrderCompleted order);
+}</code></pre>
+<p>This interface takes the event itself, which is simple. Another way: the module first turns the event into a small type of its own, such as a <code>Parcel</code> with only the fields that the carrier needs. Then the rest of the module does not depend on the event's shape. The price is one more type, and the code that fills it.</p>
+<p>One class, <code>SoapCarrier</code>, implements <code>Carrier</code> with SOAP. That class applies the Adapter pattern of the exam's criteria: it "allows objects with incompatible interfaces to collaborate" (<a href="https://refactoring.guru/design-patterns/adapter">Refactoring Guru</a>). <code>Carrier</code> is also a port, and <code>SoapCarrier</code> its adapter, as in <a href="05-ports-and-adapters.html">Part 5</a>.</p>
+<p>The adapter also decides which response from the other system counts as a yes. A response without a <code>Fault</code> may not be enough. The contract says what an accepted message looks like: for example, a field that says so, and a number for the booking. If the response does not have that, the adapter throws an exception. Then the listener fails, and the event's row stays open for a later delivery (<a href="09-an-event-that-survives-a-crash.html">Part 9</a>).</p>
+<p>The anti-corruption layer is the whole module, which keeps the other system's words out. The adapter is one class inside it.</p>
+<p>Such a module can be closed. If it only listens to an event, every class in it can be package-private: no <code>public</code> in front, so only classes in its package can use it (<a href="06-a-modular-monolith.html">Part 6</a>). The module then offers nothing to the other modules. The only way in is the event (<a href="08-events-inside-the-app.html">Part 8</a>). So no other module can even import a word of SOAP.</p>
+
+<h2>A call to another system needs timeouts</h2>
+<p>The box office is another system, on a network. It can be slow, or say nothing at all. So the call gets two limits, a <strong>connect timeout</strong> and a <strong>read timeout</strong>. How they are set depends on the HTTP client. For example, with one of Spring's classes that make the connections of an HTTP client, <a href="https://docs.spring.io/spring-framework/docs/current/javadoc-api/org/springframework/http/client/SimpleClientHttpRequestFactory.html"><code>SimpleClientHttpRequestFactory</code></a>:</p>
+<pre><code>factory.<mark>setConnectTimeout</mark>(Duration.ofSeconds(1));
+factory.<mark>setReadTimeout</mark>(Duration.ofSeconds(3));</code></pre>
+<p>Here <code>factory</code> is an object of that class, and the HTTP client is built with it, for example with <code>RestClient.builder().requestFactory(factory).build()</code>. With these two settings, the client waits at most 1 second for a connection to open. And it gives up when the response keeps it waiting for more than 3 seconds.</p>
+<p>Without such limits, a call can wait for as long as the other side stays silent. A missing timeout is easy to overlook, because the class then quietly uses "the system's default timeout" (its Javadoc for Spring Framework 7.1, read in December 2026).</p>
+<p>The 1 and the 3 seconds are examples: both are choices. A short limit frees the caller sooner. But it also gives up on more calls that the other side would still have answered.</p>
+<p>After a timeout, the caller does not know what the other side did: <a href="12-exactly-once.html">Part 12</a> deals with that.</p>
+
+<h2>Traps</h2>
+<ul>
+  <li>If the translation trusts the shape of a value, it breaks on the first value that looks different. Taking the last word as the house number works for <code>Dorpsstraat 12</code>, and fails for <code>Dorpsstraat 12 A</code>. The layer is the one place for such a guess, so the layer's test should make that guess explicit. Ticket Drop's layer has such a value too: the label of a seat.</li>
+  <li>If a hand-written envelope takes a buyer's name as it is, a name with <code>&amp;</code> or <code>&lt;</code> in it breaks the XML, or changes what the XML says.</li>
+  <li><p>If the lookup has no code for a value, such as a concert that has no performance code at the venue, the layer should not make one up in silence: the other side will not know that code. The layer should fail, so that somebody notices.</p>
+  </li>
+</ul>
+
+<dl class="terms">
+  <dt>Anti-corruption layer (ACL)</dt>
+  <dd>A translator at the border with another system: their model on one side, ours on the other, so their words never leak in. For example: a module that turns an event of the app into SOAP calls.</dd>
+  <dt>SOAP</dt>
+  <dd>XML messages in an envelope, usually sent with HTTP POST, against one fixed contract.</dd>
+  <dt>WSDL</dt>
+  <dd>The XML file that describes a SOAP service: its operations and message types. Tools generate Java classes from it.
+    <span class="avoid">Also called: Web Services Description Language.</span></dd>
+  <dt>Connect and read timeout</dt>
+  <dd>The longest a caller waits for a connection to open, and for a response to come. After that the call fails, and the caller does not know what the other side did.</dd>
+</dl>
+
+
+
+<details>
+  <summary>FAQ (1 question)</summary>
+  <p><strong>What is the header <code>SOAPAction</code> for?</strong> In SOAP 1.1, the HTTP request carries a header <code>SOAPAction</code>. It "can be used to indicate the intent of the SOAP HTTP request" (W3C): which operation the caller wants.</p>
+</details>
+
+<div class="callout">
+  <span class="label">Exam</span>
+  <p><strong>Creational &amp; Structural Pattern Execution.</strong> Sufficient: "Accurately implements patterns like Factory, Singleton, and Adapter to solve specific structural problems." A class that speaks SOAP behind an interface in the app's own words is an Adapter. The structural problem that it solves: two interfaces that do not fit. The Good level, patterns combined, is the Pattern Workshop's (level 14).</p>
+</div>
+
+<h2>Check yourself</h2>
+<div id="quiz"></div>
+<p>Primary source: <a href="https://learn.microsoft.com/en-us/azure/architecture/patterns/anti-corruption-layer">Microsoft's Azure Architecture Center, Anti-corruption Layer pattern</a>. Read "Problems and considerations" for what the layer costs.</p>
+
+<hr>
+<footer class="lesson-footer">
+  <p>Previous: <a href="10-tests-with-in-memory-fakes.html">Tests with in-memory fakes, a use case without database or server</a>. Next: <a href="12-exactly-once.html">Exactly once, a listener that drops repeats</a>. <a href="index.html">All parts of level 4</a>.</p>
+</footer>
+</main>
+<script src="../assets/quiz.js"></script>
+<script>
+renderQuiz('quiz', [
+  {
+    q: 'What is an anti-corruption layer?',
+    options: [
+      'A translator at the border with another system',
+      'A second database that copies the other system',
+      'A firewall that blocks requests from other systems',
+    ],
+    correct: 0,
+    explain: 'The other system\'s model is on one side, the app\'s own on the other, and the layer translates between them. So the other system\'s words never get into the rest of the code. The layer blocks no requests and copies no data: it translates.',
+  },
+  {
+    q: 'Which side builds an anti-corruption layer?',
+    options: [
+      'The downstream side, which depends on the other',
+      'The upstream side, for all of its users',
+      'Both of the sides, as one shared kernel',
+    ],
+    correct: 0,
+    explain: 'The upstream side will not change its words for one user. The downstream side depends on it, and protects its own model with a layer that offers the other system "in terms of your own domain model".',
+  },
+  {
+    q: 'A system\'s words for another company\'s data get into its own tables and events. What does that cost later?',
+    options: [
+      'Nothing: a column name is just a name anyway',
+      'Changes all over the app when the other changes',
+      'Changes only in the code that calls that company',
+    ],
+    correct: 1,
+    explain: 'The app\'s model is then shaped by the other company\'s. A change on the other side, or a second partner with other words, means changes in every place where those words got in. The changes would stay in one place only with a translator at the border.',
+  },
+  {
+    q: 'In a SOAP message, where is the data of the call?',
+    options: [
+      'In HTTP headers of the POST',
+      'In the address of the request',
+      'In the body, inside the envelope',
+    ],
+    correct: 2,
+    explain: 'Every SOAP message is an XML document: an envelope, an optional header and a body. The data of the call is in the body. The whole document travels in an HTTP POST.',
+  },
+  {
+    q: 'How does a SOAP service report an error?',
+    options: [
+      'As a JSON object with an error',
+      'As an empty response with status 200',
+      'As an element Fault in the body',
+    ],
+    correct: 2,
+    explain: 'The response is a SOAP message too, and an error is an element Fault in its body. So the caller reads the response, and does not go by the status code alone.',
+  },
+  {
+    q: 'What does a WSDL file do for a SOAP service?',
+    options: [
+      'It translates the service\'s XML into JSON objects',
+      'It describes operations, message fields and the address',
+      'It stores the messages that the service received',
+    ],
+    correct: 1,
+    explain: 'A WSDL file is the contract of a SOAP service. It does for a SOAP service what an OpenAPI file does for a REST API. Tools can generate Java classes from it. The file itself stores no messages and translates nothing: it only describes.',
+  },
+  {
+    q: 'A team generates Java classes from another company\'s WSDL. Where must those classes live?',
+    options: [
+      'Inside the translating module: they carry foreign names',
+      'In a shared package, so every module benefits',
+      'In the test folder, as they are generated',
+    ],
+    correct: 0,
+    explain: 'The generated classes are named after the other system\'s operations and fields. If other modules import them, the other system\'s words have leaked in after all. A shared package would spread those names, and the test folder is not where the app\'s code lives.',
+  },
+  {
+    q: 'A team writes its one SOAP envelope by hand. Later, the other system adds a required field to its contract. What notices?',
+    options: [
+      'The compiler, at the next build',
+      'The WSDL, which updates the envelope',
+      'Nothing, until a call is refused',
+    ],
+    correct: 2,
+    explain: 'By hand, the XML is a text with gaps for the values, and nothing ties it to the contract. The compiler sees only a string, and a WSDL is a file that changes nothing by itself. So the team notices when the other side starts to refuse its messages. Generated classes would follow the contract at the next build.',
+  },
+  {
+    q: 'A customer is called "Bo & Co". The name goes into a hand-written XML message as it is. What happens?',
+    options: [
+      'Nothing: XML accepts every character as text',
+      'The XML breaks, or says something else',
+      'The other system removes the sign itself',
+    ],
+    correct: 1,
+    explain: 'XML reads characters such as & and < as markup. A value with one of them must be escaped: the & becomes &amp;. Otherwise the message is no longer valid XML, or it means something else.',
+  },
+  {
+    q: 'In a module that translates for another system, one class speaks SOAP behind an interface in the app\'s own words. Which pattern does that class apply?',
+    options: [
+      'Adapter',
+      'Repository',
+      'Observer',
+    ],
+    correct: 0,
+    explain: 'An adapter lets two interfaces that do not fit work together: here the app\'s own interface and the other system\'s SOAP operation. The anti-corruption layer is the whole module, and the adapter is one class inside it. An observer reacts to events, and a repository hides how data is stored.',
+  },
+  {
+    q: 'The other system\'s response carries no Fault, and no sign that the message was accepted. What should the adapter do?',
+    options: [
+      'Throw, so the delivery is tried again',
+      'Return normally, since no Fault means success',
+      'Log it, and mark the event done',
+    ],
+    correct: 0,
+    explain: 'The adapter decides which response counts as a yes, by the contract. Without that yes, it throws. Then the listener fails, the event\'s row stays open, and a later delivery tries again.',
+  },
+  {
+    q: 'A module only listens to an event, and all its classes are package-private. What can another module import from it?',
+    options: [
+      'Its own interface for the other system\'s calls',
+      'Nothing: the event is the only way in',
+      'Its message classes, though not the adapter itself',
+    ],
+    correct: 1,
+    explain: 'A package-private class can be used only inside its own package. So the module offers nothing to the others, and no other module can import a word of the other system\'s language.',
+  },
+  {
+    q: 'What does a read timeout limit?',
+    options: [
+      'The wait for the response to come',
+      'The wait for the connection to open',
+      'The time the whole transaction may take',
+    ],
+    correct: 0,
+    explain: 'The connect timeout limits the wait for a connection to open. The read timeout limits the wait for the response. Without them, a call can wait for as long as the other side stays silent. No timeout of an HTTP client limits a database transaction.',
+  },
+  {
+    q: 'A read timeout ends a call to another system after a few seconds. What does the caller know about that call?',
+    options: [
+      'It was refused, so a retry is always safe',
+      'It was recorded, so a retry is not needed',
+      'Nothing: the other side may have it, or not',
+    ],
+    correct: 2,
+    explain: 'A timeout only says that no response came in time. The other side may have recorded the message just before, or never have got it. So a retry must be made safe against a repeat.',
+  },
+  {
+    q: 'A team shortens the read timeout of a call from 3 seconds to half a second. What is the price?',
+    options: [
+      'More connections stay busy for much longer',
+      'More messages are sent with broken XML',
+      'More calls end without a known result',
+    ],
+    correct: 2,
+    explain: 'A short limit frees the caller sooner. But it also gives up on calls that the other side would still have answered, and after each of those the caller does not know what the other side did.',
+  },
+  {
+    q: 'A layer takes the last word of an address as the house number. Where should that guess be made explicit?',
+    options: [
+      'In a column of the orders\' table',
+      'In a test of the layer itself',
+      'In the event that announces the order',
+    ],
+    correct: 1,
+    explain: 'The layer is the one place that knows the other system\'s shape, so the guess belongs there, and a test says what it assumes. Such a test passes in a value and reads the message. It needs no other system.',
+  },
+  {
+    q: 'The layer\'s lookup has no code for a value. What should the layer do?',
+    options: [
+      'Send the value as it is',
+      'Fail, so that somebody notices it',
+      'Make up a code that fits',
+    ],
+    correct: 1,
+    explain: 'The other side will not know a code that the layer made up, and it does not know the app\'s own value either. In both cases nobody notices until much later. A value without a code is a case to fail on, visibly.',
+  },
+  {
+    q: 'A module\'s port takes the app\'s event itself, and not a small type of the module\'s own. What does that cost the module?',
+    options: [
+      'Its code can no longer be tested',
+      'Its classes must then all be public',
+      'Its code depends on the event\'s shape',
+    ],
+    correct: 2,
+    explain: 'Every class behind the port then reads the event\'s fields, so a change to the event reaches all of them. A small type of the module\'s own, filled in one place, keeps that change in one place. The price is one more type, and the code that fills it.',
+  },
+  {
+    q: 'What does a client that is generated from the WSDL gain over a hand-written envelope?',
+    options: [
+      'No library and no build step',
+      'Typed code that follows the contract',
+      'Names that stay outside the module',
+    ],
+    correct: 1,
+    explain: 'The generated classes have a method for each operation and a field for each value, so the compiler checks the calls against the contract. The price is a library and one more step in the build. And the generated classes carry the other system\'s names, so they stay inside the module.',
+  },
+  {
+    q: 'A call to another system has no timeouts set, and the other side stays silent. What can happen to the call?',
+    options: [
+      'It waits as long as the silence',
+      'It fails at once with an error',
+      'It is retried by the HTTP client',
+    ],
+    correct: 0,
+    explain: 'Without limits, the caller waits for as long as the other side says nothing, and keeps a thread busy all that time. A missing timeout is easy to overlook, because nothing fails while the other side is fast.',
+  },
+  {
+    q: 'The venue renames the field SeatRow to RowLetter. With an anti-corruption layer in place, what must change in Ticket Drop?',
+    options: [
+      'Only the code that builds the venue\'s message',
+      'The labels of the seats in their table',
+      'The event of a sale, and its listeners',
+    ],
+    correct: 0,
+    explain: 'The venue\'s words live in one place: the code that builds the message, inside the module that translates. The event of a sale is in Ticket Drop\'s own words, and the seats keep their labels. That is what the layer is for.',
+  },
+]);
+</script>
+</body>
+</html>

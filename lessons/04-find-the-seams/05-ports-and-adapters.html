@@ -1,0 +1,280 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ports and adapters, the rules do not know the technology: Find the Seams, level 4</title>
+<link rel="stylesheet" href="../assets/style.css">
+<link rel="stylesheet" href="../assets/diagrams.css">
+</head>
+<body>
+<main>
+<header class="lesson-header">
+  <p class="kicker">Level 4, Find the Seams &middot; part 5 of 12 &middot; about 16 minutes</p>
+  <h1>Ports and adapters, the rules do not know the technology</h1>
+</header>
+<p class="steps" data-steps="3">You need this for: step 3 of level 4.</p>
+
+
+<h2>The problem: the rules import the technology</h2>
+<p>Say the rules of a sale are in a service. And say that service uses two concrete classes: one that runs SQL on the orders, and one that calls the payment provider over HTTP.</p>
+<p>Then the rules cannot even be compiled without JDBC, Java's library for running SQL, and an HTTP client. A test of one rule needs a database and a payment provider, or a mocking library that stands in for those two classes. And a new payment provider means an edit in the class with the rules.</p>
+<p>So the rules, the most valuable code, depend on the technology, the code that is replaced most easily.</p>
+
+<h2>The idea: turn one arrow around</h2>
+<p>The names below come from another business: the web shop of <a href="03-inside-a-module.html">Part 3</a>, where a customer pays for an order. Its rules are in the service <code>OrderManagement</code>.</p>
+<p>The service says what it needs as an interface, in its own words: "I need something that can take a payment." That interface, <code>PaymentProvider</code>, is a <strong>port</strong>. A technical class, such as <code>HttpPaymentProvider</code>, implements the interface for one technology: here HTTP. That class is an <strong>adapter</strong>.</p>
+<p>Now the rules depend on the port only. The adapter depends on the port too, because it implements it. Nothing in the rules points at the technology any more.</p>
+<p>So which arrow turned around? Before, an arrow went from <code>OrderManagement</code> to <code>HttpPaymentProvider</code>: the rules named the HTTP class. Now an arrow goes from <code>HttpPaymentProvider</code> to <code>PaymentProvider</code>, an interface in the service's own words. Between the rules and the HTTP class, the arrow points the other way.</p>
+<p>This is <strong>dependency inversion</strong>, a principle of Robert C. Martin: "High-level modules should not depend on low-level modules. Both should depend on abstractions" (quoted in Alistair Cockburn's article, linked below). In Martin's sentence, a module is any piece of code, here a class. It is not a module of the app, as in <a href="06-a-modular-monolith.html">Part 6</a>. Level 0 showed the principle on a web shop too (<a href="../00-the-foundations/06-dependency-inversion.html">Part 6 of level 0</a>).</p>
+<p>Here the high level is the rules, in <code>OrderManagement</code>. The low level is the technology, in <code>HttpPaymentProvider</code>, the class that speaks HTTP. And the abstraction is the interface <code>PaymentProvider</code>.</p>
+<figure class="diagram">
+<svg viewBox="0 0 640 232" role="img" aria-labelledby="d6-title">
+  <title id="d6-title">Before and after dependency inversion, in a web shop. Before: the service OrderManagement, which holds the rules, depends on the class HttpPaymentProvider, which speaks HTTP. After: OrderManagement depends on the port PaymentProvider, an interface. The adapter HttpPaymentProvider implements that port, so it depends on the port too. A second adapter, an in-memory fake for a test, implements the same port.</title>
+  <defs>
+    <marker id="d6-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" class="dg-arrow" />
+    </marker>
+  </defs>
+  <text x="10" y="20" class="dg-muted">Before</text>
+  <rect x="10" y="30" width="150" height="50" rx="4" class="dg-core" />
+  <text x="85" y="52" text-anchor="middle" class="dg-label">OrderManagement</text>
+  <text x="85" y="70" text-anchor="middle" class="dg-muted">the rules</text>
+  <path d="M 160 55 L 248 55" class="dg-line" marker-end="url(#d6-arrow)" />
+  <text x="204" y="46" text-anchor="middle" class="dg-muted">depends on</text>
+  <rect x="250" y="30" width="150" height="50" rx="4" class="dg-box" />
+  <text x="325" y="52" text-anchor="middle" class="dg-label">HttpPaymentProvider</text>
+  <text x="325" y="70" text-anchor="middle" class="dg-muted">speaks HTTP</text>
+
+  <line x1="10" y1="102" x2="630" y2="102" class="dg-lifeline" />
+
+  <text x="10" y="126" class="dg-muted">After</text>
+  <rect x="10" y="136" width="150" height="50" rx="4" class="dg-core" />
+  <text x="85" y="158" text-anchor="middle" class="dg-label">OrderManagement</text>
+  <text x="85" y="176" text-anchor="middle" class="dg-muted">the rules</text>
+  <path d="M 160 161 L 248 161" class="dg-line" marker-end="url(#d6-arrow)" />
+  <text x="204" y="152" text-anchor="middle" class="dg-muted">depends on</text>
+  <rect x="250" y="136" width="150" height="50" rx="4" class="dg-core" />
+  <text x="325" y="158" text-anchor="middle" class="dg-label">PaymentProvider</text>
+  <text x="325" y="176" text-anchor="middle" class="dg-muted">the port: an interface</text>
+  <path d="M 478 146 L 402 152" class="dg-line" marker-end="url(#d6-arrow)" />
+  <path d="M 478 204 L 402 176" class="dg-line dg-dashed" marker-end="url(#d6-arrow)" />
+  <text x="440" y="134" text-anchor="middle" class="dg-muted">implements</text>
+  <rect x="480" y="118" width="150" height="50" rx="4" class="dg-box" />
+  <text x="555" y="140" text-anchor="middle" class="dg-label">HttpPaymentProvider</text>
+  <text x="555" y="158" text-anchor="middle" class="dg-muted">an adapter: HTTP</text>
+  <rect x="480" y="176" width="150" height="50" rx="4" class="dg-box" />
+  <text x="555" y="198" text-anchor="middle" class="dg-label">a fake</text>
+  <text x="555" y="216" text-anchor="middle" class="dg-muted">an adapter for a test</text>
+</svg>
+<figcaption>Before, the web shop's OrderManagement, the class with the rules, depends on HttpPaymentProvider, the class that speaks HTTP. After, both depend on the port PaymentProvider, an interface: OrderManagement uses it, and HttpPaymentProvider implements it. A second adapter, such as a fake for a test, implements the same port.</figcaption>
+</figure>
+
+<h2>How it looks in code</h2>
+<p>The web shop's port for payments, its adapter, and the constructor of the service <code>OrderManagement</code>, which asks for the port:</p>
+<pre><code>public interface <mark>PaymentProvider</mark> {
+    String takePayment(int cents, String customer);
+}
+
+@Component
+class <mark>HttpPaymentProvider implements PaymentProvider</mark> {
+    <span class="cm">// ... the HTTP call to the payment provider</span>
+}
+
+OrderManagement(OrderRepository orders, <mark>PaymentProvider paymentProvider</mark>, …) {</code></pre>
+<ul>
+  <li><code>interface PaymentProvider</code>: the port. It has one method, in the words of the business: an amount in cents and a customer go in, and the payment's reference comes back. Nothing in it says HTTP or JSON.</li>
+  <li><code>HttpPaymentProvider implements PaymentProvider</code>: the adapter for today's payment provider. All the HTTP is in this class. <code>@Component</code> tells Spring to make one object of this class, a bean.</li>
+  <li><code>OrderManagement(…, PaymentProvider paymentProvider, …)</code>: the service asks for the port, not for the adapter. Spring finds the one bean that implements <code>PaymentProvider</code> and passes it in. The fake of the picture is no bean: a test makes it, and passes it to the constructor itself (<a href="10-tests-with-in-memory-fakes.html">Part 10</a>).</li>
+</ul>
+<p>If you know Angular: the same wiring needs an <code>InjectionToken</code> and <code>useClass</code> there. Angular's guide says why: "TypeScript interfaces cannot be used for injection because they don't exist at runtime" (<a href="https://angular.dev/guide/di/defining-dependency-providers">Defining dependency providers</a>). In Java an interface does exist at run time, so Spring can search by it.</p>
+
+<p>Alistair Cockburn named the pattern ports and adapters in 2005. Its second name, <a href="https://alistair.cockburn.us/hexagonal-architecture/">hexagonal architecture</a>, comes from the six-sided shape in his drawings.</p>
+
+<h2>Ports and tiers: the same classes, two questions</h2>
+<p>The three tiers of <a href="03-inside-a-module.html">Part 3</a> answer the question "who calls whom": controller, service, repository, from top to bottom. Ports and adapters answer another question: "who depends on whom". Their answer: the technology depends on the rules.</p>
+<p>The two answers differ. When the app runs, <code>OrderManagement</code> still calls <code>JdbcOrderRepository</code>, the web shop's class with the SQL on the orders: the call goes down, as in the tiers. But in the code, both classes name only <code>OrderRepository</code>. That interface belongs to the rules: it sits in their package and speaks their words. So in the code, the class with the SQL depends on the rules' side, and the rules depend on nothing technical.</p>
+<p>The two fit together. A repository's interface is the port for data, and the class with the SQL is its adapter. For example, in the web shop:</p>
+<div class="table-scroll">
+<table>
+  <tr><th>Port (an interface)</th><th>Adapter</th><th>The technology behind it</th></tr>
+  <tr><td><code>OrderRepository</code></td><td><code>JdbcOrderRepository</code></td><td>SQL on Postgres</td></tr>
+  <tr><td><code>PaymentProvider</code></td><td><code>HttpPaymentProvider</code></td><td>HTTP and JSON, to the payment provider</td></tr>
+  <tr><td><code>Carrier</code></td><td><code>SoapCarrier</code></td><td>SOAP, to the system of the carrier that delivers the parcels (<a href="11-an-anti-corruption-layer.html">Part 11</a>)</td></tr>
+</table>
+</div>
+<p>Ticket Drop's ports are yours to find. Look for each place where the rules reach the outside world. As handed out, the app reaches Postgres, the payment provider and a mail service. From this level on, it also reaches the venue's box office. Whether each of those places gets a port is your choice: weigh it against the three cases below.</p>
+
+<h2>The choice: when an interface pays</h2>
+<p>An interface with one implementation costs a file. It also costs every reader one more step: "go to definition" on a call opens the interface, not the code that runs. It pays in three cases:</p>
+<ul>
+  <li>A test wants a second implementation: a fake (<a href="10-tests-with-in-memory-fakes.html">Part 10</a>).</li>
+  <li>The technology behind it may change: another payment provider.</li>
+  <li>Other parts of the app must not see the inside. The interface is then all that they get (<a href="06-a-modular-monolith.html">Part 6</a>).</li>
+</ul>
+<p>Where none of the three holds, a plain class is fine.</p>
+
+<h2>Traps</h2>
+<ul>
+  <li>If the interface repeats the technology, with a method such as <code>post(json)</code>, or with a JDBC type as a parameter, such as <code>ResultSet</code>, the rows of an SQL result, the rules still know the technology. They know it through the port's words.</li>
+  <li>If the service makes its adapter itself, with <code>new HttpPaymentProvider(…)</code> in its constructor, the port changes nothing: the class with the rules still names the HTTP class. The exam's criteria call that "hardcodes dependencies within classes".</li>
+  <li>If a team puts an interface in front of every class out of habit, it pays the cost every time, and gets the gain rarely.</li>
+</ul>
+
+<dl class="terms">
+  <dt>Port and adapter</dt>
+  <dd>A port is an interface that the service with the rules depends on (<code>OrderRepository</code>), not a concrete class. An adapter implements it for one technology (<code>JdbcOrderRepository</code>).
+    <span class="avoid">Also called: hexagonal architecture.</span></dd>
+  <dt>Dependency inversion</dt>
+  <dd>The class with the rules and the technical class both depend on an interface, so the rules do not depend on the technology.</dd>
+</dl>
+
+
+
+<details>
+  <summary>FAQ (2 questions)</summary>
+  <p><strong>What are driving and driven adapters?</strong> Cockburn puts adapters on two sides of the app. A driving adapter starts the work. A controller is one: it turns an HTTP request into a call of the service. A test or a timer can drive the same service. A driven adapter is one that the app uses, such as the class with the SQL, or the class that calls the payment provider.</p>
+  <p><strong>Who owns a port: the one that uses it, or the one that offers it?</strong> Both happen. In the web shop, <code>OrderRepository</code> belongs to the service that uses it: the two sit in one package. Another interface can belong to the part of the app that offers it to the other parts, as its API (<a href="06-a-modular-monolith.html">Part 6</a>). In both cases the class that uses the port depends on an interface, and not on SQL.</p>
+</details>
+
+<div class="callout">
+  <span class="label">Exam</span>
+  <p><strong>Interface-Based Decoupling.</strong> Sufficient: "Properly uses interfaces or abstract classes as injection targets to allow for swappable implementations." Good: "Demonstrates 'Dependency Inversion' by ensuring high-level modules do not depend on low-level modules; both depend on abstractions."</p>
+</div>
+
+<h2>Check yourself</h2>
+<div id="quiz"></div>
+<p>Primary source: <a href="https://alistair.cockburn.us/hexagonal-architecture/">Alistair Cockburn, Hexagonal architecture</a>, the article of 2005. Read its "Intent" first.</p>
+
+<hr>
+<footer class="lesson-footer">
+  <p>Previous: <a href="04-one-transaction-per-use-case.html">One transaction per use case, with @Transactional and Unit of Work</a>. Next: <a href="06-a-modular-monolith.html">A modular monolith, with a public API and a test for the borders</a>. <a href="index.html">All parts of level 4</a>.</p>
+</footer>
+</main>
+<script src="../assets/quiz.js"></script>
+<script>
+renderQuiz('quiz', [
+  {
+    q: 'A class with rules of the business imports a class that speaks HTTP. What follows?',
+    options: [
+      'Nothing at all: an import costs nothing',
+      'The rules cannot compile without that client',
+      'The client now depends on the rules',
+    ],
+    correct: 1,
+    explain: 'The class with the rules names the HTTP class, so it cannot be compiled without it. The dependency points from the rules to the client, not the other way round. And the import has a cost: another HTTP client, or another provider, means an edit in the class with the rules.',
+  },
+  {
+    q: 'In ports and adapters, what is a port?',
+    options: [
+      'A network address on which the app listens',
+      'An interface that says what the rules need',
+      'A class that speaks one technology, like HTTP',
+    ],
+    correct: 1,
+    explain: 'A port is an interface in the words of the business: "I need something that can take a payment." The class that speaks one technology is an adapter. A network port is another thing with the same name.',
+  },
+  {
+    q: 'A class JdbcInvoices implements the interface Invoices with SQL. Which of the two is the adapter?',
+    options: [
+      'Postgres',
+      'Invoices',
+      'JdbcInvoices',
+    ],
+    correct: 2,
+    explain: 'The interface Invoices is the port: it says what the rules need. JdbcInvoices implements it for one technology, SQL, so it is the adapter. Postgres is the technology behind the adapter.',
+  },
+  {
+    q: 'After dependency inversion, what does the class with the SQL depend on?',
+    options: [
+      'The service class with the rules',
+      'Nothing at all: it stands alone',
+      'The interface that the rules use',
+    ],
+    correct: 2,
+    explain: 'The class with the SQL implements the port, so it depends on that interface. The class with the rules depends on the same interface. Neither of the two classes names the other.',
+  },
+  {
+    q: 'The three tiers and ports and adapters describe the same classes. Which question does each answer?',
+    options: [
+      'Tiers: who calls whom. Ports: who depends on whom',
+      'Both of them answer one question: who calls whom',
+      'Tiers: who depends on whom. Ports: who calls whom',
+    ],
+    correct: 0,
+    explain: 'The tiers say who calls whom: controller, service, repository. Ports and adapters say who depends on whom: the technology depends on the rules. A repository\'s interface is the port for data, and the class with the SQL is its adapter.',
+  },
+  {
+    q: 'A service has a field of the type PaymentProvider and fills it with new HttpPaymentProvider(url). What did the interface gain?',
+    options: [
+      'The provider can change without any edit',
+      'Nothing: the service still names the adapter',
+      'A test can now pass a fake',
+    ],
+    correct: 1,
+    explain: 'The class with the rules still makes the HTTP class itself, so it still depends on it. Only when somebody else passes the adapter in, through the constructor, can a test pass something else.',
+  },
+  {
+    q: 'A port for payments has the method post(json). What is wrong with it?',
+    options: [
+      'It repeats the technology in its words',
+      'It should take a URL as well',
+      'A port may have only one method',
+    ],
+    correct: 0,
+    explain: 'A port speaks the words of the business, such as "take this amount from this customer". With post(json), the rules still know that the other side is HTTP with JSON. They know it through the port\'s words. A port may have several methods. And a URL in it would be the same mistake again: one more word of the technology.',
+  },
+  {
+    q: 'A team puts an interface in front of every class, out of habit. What does it get?',
+    options: [
+      'Ports and adapters, as the pattern demands',
+      'The cost each time, the gain rarely',
+      'Swappable classes everywhere, at no real cost',
+    ],
+    correct: 1,
+    explain: 'An interface with one implementation costs a file, and one more step for every reader. It pays when a test wants a fake, when the technology may change, or when other parts must not see the inside. The pattern does not ask for an interface where none of the three holds: there a plain class is fine.',
+  },
+  {
+    q: 'Which of these is a good reason for an interface with one implementation?',
+    options: [
+      'A test wants to pass a fake',
+      'Spring cannot inject a plain class otherwise',
+      'Every class should have an interface anyway',
+    ],
+    correct: 0,
+    explain: 'A fake is a second implementation, and it needs the interface. Habit is no reason: it pays the cost every time and gets the gain rarely. And Spring injects plain classes too.',
+  },
+  {
+    q: 'A controller turns an HTTP request into a call of the service. In Cockburn\'s words, what is the controller?',
+    options: [
+      'A port itself',
+      'A driven adapter',
+      'A driving adapter',
+    ],
+    correct: 2,
+    explain: 'A driving adapter starts the work: a controller, a test, a timer. A driven adapter is one that the app uses, such as the class with the SQL or the class that calls the payment provider.',
+  },
+  {
+    q: 'The exam\'s criterion Interface-Based Decoupling asks for "swappable implementations". What makes an implementation swappable?',
+    options: [
+      'Its class carries the annotation @Component',
+      'Its user asks for an interface',
+      'Its class name ends in Impl',
+    ],
+    correct: 1,
+    explain: 'When the class that uses it asks for an interface, any class that implements that interface fits: the real one in the app, a fake in a test. An annotation or a name does not make that possible.',
+  },
+  {
+    q: 'With a port for its orders in place, a service still calls the class with the SQL when the app runs. What did the port change?',
+    options: [
+      'The direction of each call at runtime',
+      'The tier that holds the SQL class',
+      'What the service names in its code',
+    ],
+    correct: 2,
+    explain: 'The calls go the same way as before: the service calls, and the class with the SQL runs. What changed is the code: the service names only the interface, and the class with the SQL names that interface too. The class with the SQL is still in the data tier.',
+  },
+]);
+</script>
+</body>
+</html>

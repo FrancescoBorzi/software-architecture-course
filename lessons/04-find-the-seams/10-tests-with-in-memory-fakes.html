@@ -1,0 +1,443 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tests with in-memory fakes, a use case without database or server: Find the Seams, level 4</title>
+<link rel="stylesheet" href="../assets/style.css">
+<link rel="stylesheet" href="../assets/diagrams.css">
+</head>
+<body>
+<main>
+<header class="lesson-header">
+  <p class="kicker">Level 4, Find the Seams &middot; part 10 of 12 &middot; about 29 minutes</p>
+  <h1>Tests with in-memory fakes, a use case without database or server</h1>
+</header>
+<p class="steps" data-steps="5">You need this for: step 5 of level 4.</p>
+
+
+<h2>The problem: a small rule needs the whole app</h2>
+<p>Take the rule "a seat can be paid for only while its hold lasts". As handed out, Ticket Drop has that rule in a controller, between SQL and HTTP. To test it, a test must start the app, Postgres and a stand-in for the payment provider, and then send HTTP requests.</p>
+<p>Starting all of that probably takes seconds. And such a test can fail for reasons that have nothing to do with the rule.</p>
+
+<h2>The idea: hand the service small stand-ins</h2>
+<p>Say the rules of a use case are in a service. Its dependencies are the other objects that it works with (<a href="05-ports-and-adapters.html">Part 5</a>). And say the service gets them through its constructor, each one as an interface. Then a test can build the service itself, with a plain <code>new</code>. The test passes in tiny classes that keep their data in memory. Such a stand-in is called an <strong>in-memory fake</strong>.</p>
+<p>In such a test, Spring does not start, and neither does a database or a server. Nothing crosses a network. So such a test probably takes milliseconds, not seconds.</p>
+<p>The picture and the code of this part come from the web shop of <a href="03-inside-a-module.html">Part 3</a>, where a customer pays for an order. Its rules are in the service <code>OrderManagement</code>.</p>
+<figure class="diagram">
+<svg viewBox="0 0 640 220" role="img" aria-labelledby="d11-title">
+  <title id="d11-title">The same service of a web shop, built twice. In the app, Spring passes the service OrderManagement three real objects: JdbcOrderRepository, which reaches Postgres, HttpPaymentProvider, which reaches the payment provider, and Spring's own event publisher. In a test, the test passes it three stand-ins: FakeOrderRepository with a map, a function for the payments, and a list for the events. All three keep everything in memory.</title>
+  <defs>
+    <marker id="d11-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" class="dg-arrow" />
+    </marker>
+  </defs>
+  <text x="10" y="20" class="dg-muted">In the app: Spring builds the service</text>
+  <rect x="10" y="30" width="130" height="150" rx="4" class="dg-core" />
+  <text x="75" y="100" text-anchor="middle" class="dg-label">OrderManagement</text>
+  <text x="75" y="120" text-anchor="middle" class="dg-muted">the rules</text>
+  <path d="M 140 55 L 168 55" class="dg-line" marker-end="url(#d11-arrow)" />
+  <path d="M 140 105 L 168 105" class="dg-line" marker-end="url(#d11-arrow)" />
+  <path d="M 140 155 L 168 155" class="dg-line" marker-end="url(#d11-arrow)" />
+  <rect x="170" y="36" width="140" height="38" rx="4" class="dg-box" />
+  <text x="240" y="60" text-anchor="middle" class="dg-mono">JdbcOrderRepository</text>
+  <rect x="170" y="86" width="140" height="38" rx="4" class="dg-box" />
+  <text x="240" y="110" text-anchor="middle" class="dg-mono">HttpPaymentProvider</text>
+  <rect x="170" y="136" width="140" height="38" rx="4" class="dg-box" />
+  <text x="240" y="160" text-anchor="middle" class="dg-muted">Spring's event publisher</text>
+  <text x="160" y="204" text-anchor="middle" class="dg-muted">they reach Postgres and the payment provider</text>
+
+  <text x="340" y="20" class="dg-muted">In a test: the test builds it</text>
+  <rect x="340" y="30" width="130" height="150" rx="4" class="dg-core" />
+  <text x="405" y="100" text-anchor="middle" class="dg-label">OrderManagement</text>
+  <text x="405" y="120" text-anchor="middle" class="dg-muted">the same class</text>
+  <path d="M 470 55 L 488 55" class="dg-line" marker-end="url(#d11-arrow)" />
+  <path d="M 470 105 L 488 105" class="dg-line" marker-end="url(#d11-arrow)" />
+  <path d="M 470 155 L 488 155" class="dg-line" marker-end="url(#d11-arrow)" />
+  <rect x="490" y="36" width="140" height="38" rx="4" class="dg-soft" />
+  <text x="560" y="54" text-anchor="middle" class="dg-mono">FakeOrderRepository</text>
+  <text x="560" y="68" text-anchor="middle" class="dg-muted">a map</text>
+  <rect x="490" y="86" width="140" height="38" rx="4" class="dg-soft" />
+  <text x="560" y="110" text-anchor="middle" class="dg-muted">a payment function</text>
+  <rect x="490" y="136" width="140" height="38" rx="4" class="dg-soft" />
+  <text x="560" y="160" text-anchor="middle" class="dg-muted">a list of events</text>
+  <text x="485" y="204" text-anchor="middle" class="dg-muted">they keep everything in memory</text>
+</svg>
+<figcaption>The web shop's service, OrderManagement, is built twice. In the app, Spring passes it JdbcOrderRepository, which reaches Postgres, HttpPaymentProvider, which reaches the payment provider, and Spring's own event publisher. In a test, the test passes it stand-ins that keep everything in memory. These are FakeOrderRepository with a map, a function that stands in for the payments, and a list that collects the events.</figcaption>
+</figure>
+
+<h2>Two things make it possible</h2>
+<ul>
+  <li><p><strong>Constructor injection.</strong> The service <code>OrderManagement</code> does not make its dependencies, such as <code>OrderRepository</code>, and it does not look them up. Whoever builds the service passes them in: Spring does that in the app, and the test does it in a test. If you know Angular: a service names what it needs in its constructor there too. So do Laravel and Symfony: Laravel's docs say that dependencies "are 'injected' into the class via the constructor" (<a href="https://laravel.com/docs/12.x/container">Service Container</a>), and Symfony's that "classes receive them via the constructor" (<a href="https://symfony.com/doc/current/service_container.html">Service Container</a>).</p></li>
+  <li><p><strong>An interface as the parameter's type.</strong> The constructor asks for <code>OrderRepository</code>, and not for the class with the SQL. So a second implementation fits. Java goes by the declared type here. A class that only has the same methods as <code>JdbcOrderRepository</code> would not fit where that class is asked for. TypeScript is different in this.</p></li>
+</ul>
+
+<h2>Inversion of control: who chooses the dependencies</h2>
+<p>Say the service made its dependencies itself, with <code>new JdbcOrderRepository(…)</code> in its constructor. Then the service is in control: its own code names the class with the SQL. So no test can pass in a map in that class's place.</p>
+<p>With constructor injection, that control moves out of the class. The service only says what it needs. Whoever builds the service chooses what it gets: Spring in the app, the test in a test. This is called <strong>inversion of control</strong>, IoC for short.</p>
+<p>Passing the dependencies in is called <strong>dependency injection</strong>, DI for short. Dependency injection is one form of inversion of control.</p>
+<ul>
+  <li><strong>What it gains:</strong> the same class works with other dependencies, and its code stays as it is. A test passes in a fake, and the app can get another payment provider.</li>
+  <li><strong>What it costs:</strong> the class no longer shows which object it works with. To find out, a developer looks at whoever builds the class. In the app that is Spring, which picks the object by its type.</li>
+</ul>
+
+<h2>One worked fake</h2>
+<p>Here is one way to write an in-memory fake for the web shop's repository of the orders. It implements the same interface, <code>OrderRepository</code>, with a map in the table's place:</p>
+<pre><code>static class <mark>FakeOrderRepository implements OrderRepository</mark> {
+    final Map&lt;Long, Order&gt; saved = new HashMap&lt;&gt;();
+
+    public Order get(long orderId) {
+        return saved.get(orderId);
+    }
+    <span class="cm">// ... add, ofCustomer and markPaid use the same map</span>
+}</code></pre>
+<ul>
+  <li><code>static class</code>: the fake sits inside the test class.</li>
+  <li><code>FakeOrderRepository implements OrderRepository</code>: a second implementation of the port, next to the class with the SQL.</li>
+  <li><code>saved</code>: the map that stands in for the table. It holds each order under its number.</li>
+  <li><code>get(…)</code>: looks the order up in the map, where the real class runs a <code>SELECT</code>.</li>
+</ul>
+<p>The other two stand-ins are even smaller. Each is one line:</p>
+<pre><code>PaymentProvider paymentProvider = <mark>(cents, customer) -&gt; "ref-1"</mark>;
+ApplicationEventPublisher publisher = <mark>published::add</mark>;</code></pre>
+<ul>
+  <li><code>(cents, customer) -&gt; "ref-1"</code>: a short function. <code>PaymentProvider</code> has one method, so Java accepts a function in its place. This one takes no money: whatever it is asked, it returns the made-up reference <code>ref-1</code>.</li>
+  <li><code>published::add</code>: Spring's <code>ApplicationEventPublisher</code> also has just one method that a class must implement. Here the <code>add</code> of <code>published</code>, a list that the test makes, is that method. So every event that the service publishes lands in that list.</li>
+</ul>
+<p>With these stand-ins, and with <code>orders</code>, a <code>FakeOrderRepository</code>, the test builds the service by hand:</p>
+<pre><code>orderManagement = <mark>new OrderManagement(orders, paymentProvider, publisher)</mark>;</code></pre>
+<p>And one test: Anna pays for her own open order. First the test puts an open order of Anna's into the fake, under the number 31. Then Anna pays:</p>
+<pre><code>assertThat(orderManagement.complete(31, "anna")).isPresent();
+assertThat(orders.saved.get(31L).isOpen()).isFalse();
+assertThat(published).hasSize(1);</code></pre>
+<p>Three checks must hold. The payment gives a result back. The order in the fake is no longer open. And one event was published. <code>assertThat</code> is a check of the library <a href="https://docs.assertj.dev/">AssertJ</a>: the test fails when the check does not hold. In the second line, <code>31L</code> is Java's way to write 31 as a <code>Long</code>, the type of the map's keys.</p>
+<p>A test of a refusal has the same shape, with the opposite checks: nothing comes back, the order is still open, and the list of events is empty.</p>
+<p>The test looks at what is left afterwards. It does not look at which methods were called.</p>
+<p>Which of Ticket Drop's rules get such a test is your choice. Your storm (<a href="01-event-storming.html">Part 1</a>) has the candidates: each rule that reacts, and each case in which the app refuses.</p>
+
+<h2>Fake, stub, mock</h2>
+<p>All three are test doubles: objects that take the place of a real one in a test. The names are Gerard Meszaros's, in <a href="https://martinfowler.com/bliki/TestDouble.html">Martin Fowler's summary</a>:</p>
+<div class="table-scroll">
+<table>
+  <tr><th>Double</th><th>What it is</th><th>What the test checks</th><th>In the test above</th></tr>
+  <tr><td><strong>Fake</strong></td><td>Fowler: fakes "actually have working implementations, but usually take some shortcut". Here the shortcut is a map for a table</td><td>The state afterwards: is the order still open?</td><td><code>FakeOrderRepository</code></td></tr>
+  <tr><td><strong>Stub</strong></td><td>It gives "canned answers to calls made during the test"</td><td>Nothing on the stub itself</td><td>The function that stands in for the payment provider</td></tr>
+  <tr><td><strong>Mock</strong></td><td>It is "pre-programmed with expectations" about the calls that it will get</td><td>The calls: was <code>markPaid</code> called once?</td><td>None. A mock usually comes from a library, such as Mockito</td></tr>
+</table>
+</div>
+<p>The choice between a fake and a mock:</p>
+<ul>
+  <li><strong>A fake</strong> is a class that somebody writes and keeps right. In return, the tests read like the business, and they survive a change inside the service.</li>
+  <li><strong>A mock</strong> needs no class. But a test that checks calls repeats how the service works, so it breaks when the service is rewritten.</li>
+</ul>
+<p>Level 0 compared the two on a webshop (<a href="../00-the-foundations/08-testing-the-business-logic.html">Part 8 of level 0</a>).</p>
+
+<h2>A module on its own, with Spring</h2>
+<p>Spring Modulith is the Spring team's library for modules inside one app. Besides its test of the module borders (<a href="06-a-modular-monolith.html">Part 6</a>), it has a second kind of test. The annotation <code>@ApplicationModuleTest</code> on a test class starts Spring for one module only: the start is "limited to the application module the test resides in" (<a href="https://docs.spring.io/spring-modulith/reference/2.0/testing.html">Spring Modulith's reference</a>).</p>
+<p>The reference's own example is a test class in the package <code>example.order</code>. For such a class, Spring makes the objects of the module order only, and none of the other modules. What order needs from another module, the test replaces with a mock.</p>
+<p>Such a test proves the wiring: Spring can build the module, and its listener hears its event. But it starts Spring for the module. So it probably needs what the module's objects need, such as a database, and it starts more slowly than a test with fakes. The NexEd page shows a line of the level's check: "at least three test classes, without a database or a server". So such a test probably does not count for that line: it comes on top of the tests with in-memory fakes.</p>
+
+<h2>What an in-memory fake cannot prove</h2>
+<ul>
+  <li><strong>The SQL.</strong> A typing mistake in the real repository, a missing <code>UNIQUE</code>, a lock that does not hold: the fake has none of these.</li>
+  <li><strong>The transaction.</strong> A map has no rollback. So if the service wrote something before a payment that fails, it would still be in the map. A test that finds the map unchanged shows that the payment came before every write. It does not show that the database rolls a write back.</li>
+  <li><strong>That the fake is right.</strong> A fake can behave differently from the real class.</li>
+  <li><strong>The wiring.</strong> A fake cannot catch a missing <code>@Transactional</code>, or an <code>@Transactional</code> that a call from the same class skips (<a href="04-one-transaction-per-use-case.html">Part 4</a>), or a listener that is never called.</li>
+</ul>
+<p>So a few slower tests against the real database stay necessary. The tests with in-memory fakes are the many, fast ones.</p>
+
+<h2>Traps</h2>
+<ul>
+  <li>If a test class starts Spring to get its objects, with <code>@SpringBootTest</code>, it tests the whole app and needs its database. It is slow, and it is not a test of one use case.</li>
+  <li>If a service gets its dependencies by field injection, where Spring fills a private field marked <code>@Autowired</code>, a test without Spring can pass in a fake only through reflection, which ties the test to the private field's name. Field injection is tempting, because it needs no constructor.</li>
+  <li>If a fake grows rules of its own, to imitate the database, the fake can be wrong itself, and no test checks it. So a good fake stays a list or a map.</li>
+</ul>
+
+<dl class="terms">
+  <dt>Constructor injection</dt>
+  <dd>A class gets the objects it works with as parameters of its constructor, and does not create them itself. In the app Spring passes them, by type. For example: <code>OrderManagement</code> gets an <code>OrderRepository</code> and a <code>PaymentProvider</code> in its constructor.</dd>
+  <dt>In-memory fake</dt>
+  <dd>An adapter backed by a <code>HashMap</code> or a list, so use-case tests run without Postgres.
+    <span class="avoid">Also called: fake (a kind of test double).</span></dd>
+  <dt>Stub and mock</dt>
+  <dd>A stub gives fixed answers to the calls of a test. A mock is told beforehand which calls to expect, and the test fails when they differ.</dd>
+  <dt>Inversion of Control (IoC)</dt>
+  <dd>A class does not choose its dependencies: whoever builds it does. In the app that is Spring, in a test the test. Dependency injection is one form of it.</dd>
+</dl>
+
+
+
+<details>
+  <summary>FAQ (2 questions)</summary>
+  <p><strong>How can a test use <code>OrderRepository</code>, if that interface is not public?</strong> The test class is in the same package as <code>OrderRepository</code>. Only its folder differs: it sits in the folder for tests. Package-private means "the same package", whatever the folder.</p>
+  <p><strong>Are there more kinds of test double?</strong> Two more in Meszaros's list. A dummy is passed in and never used: it only fills a parameter. A spy is a stub that also notes how it was called. By that list, the list <code>published</code> of the test above works as a spy: it only records the events.</p>
+</details>
+
+<div class="callout">
+  <span class="label">Exam</span>
+  <p><strong>IoC Principle and DI Implementation.</strong> Sufficient: "Utilizes constructor or setter injection to decouple classes from their dependencies." Good: "Expertly configures DI containers with appropriate lifecycles (Singleton vs Transient) to prevent memory leaks and circular dependencies."</p>
+  <p>Constructor injection and setter injection are two kinds of dependency injection. Spring's reference describes dependency injection as the inverse of an object "controlling the instantiation or location of its dependencies on its own" (<a href="https://docs.spring.io/spring-framework/reference/core/beans/dependencies/factory-collaborators.html">Spring Framework</a>).</p>
+  <p>Spring's reference also says that dependency injection "is a specialized form of IoC". IoC is the inversion of control in the criterion's name, IoC Principle and DI Implementation.</p>
+  <p>The same page: "The Spring team generally advocates constructor injection". With constructor injection, the service gets every dependency when it is built, so none can be missing. Kept in a <code>final</code> field, none can be swapped later. In setter injection, the dependency arrives through a <code>set…</code> method, after the object is built. The page advises setter injection only for optional dependencies.</p>
+  <p>For the Good level, know this much here. A DI container is what builds the objects and passes each one its dependencies: in the app, that is Spring. Spring makes one object of each service and shares it between all requests: the singleton scope, which is Spring's default. So a service must keep nothing about one request in a field.</p>
+  <p>"Transient" is not a word of Spring. The criteria probably mean what Spring calls the prototype scope, because that scope gives a new object for every use. Spring's reference names its use: "for all stateful beans", so for an object that keeps data of one use in its fields (<a href="https://docs.spring.io/spring-framework/reference/core/beans/factory-scopes.html">Bean Scopes</a>). The Pattern Workshop (level 14) goes deeper.</p>
+  <p>The Good level also names circular dependencies. If class A asks for B in its constructor, and B asks for A in its own, Spring cannot build either of them. It fails at the start with a <code>BeanCurrentlyInCreationException</code> (<a href="https://docs.spring.io/spring-framework/reference/core/beans/dependencies/factory-collaborators.html">Spring Framework</a>). That is a cycle between two classes, also inside one module. The <code>verify()</code> of <a href="06-a-modular-monolith.html">Part 6</a> does not see it: it looks for cycles between modules.</p>
+  <p><strong>Interface-Based Decoupling</strong> and <strong>Data Persistence &amp; Repository Pattern.</strong> An in-memory fake is the swappable implementation that Interface-Based Decoupling asks for. For Data Persistence &amp; Repository Pattern, a fake repository shows that the repository's interface hides how the data is stored.</p>
+</div>
+
+<h2>Check yourself</h2>
+<div id="quiz"></div>
+<p>Primary source: <a href="https://martinfowler.com/bliki/TestDouble.html">Martin Fowler, Test Double</a>. It is one short page.</p>
+
+<hr>
+<footer class="lesson-footer">
+  <p>Previous: <a href="09-an-event-that-survives-a-crash.html">An event that survives a crash, the registry and the outbox</a>. Next: <a href="11-an-anti-corruption-layer.html">An anti-corruption layer, SOAP stays in one module</a>. <a href="index.html">All parts of level 4</a>.</p>
+</footer>
+</main>
+<script src="../assets/quiz.js"></script>
+<script>
+renderQuiz('quiz', [
+  {
+    q: 'A service gets its repository as an interface, through its constructor. What can a test then do?',
+    options: [
+      'Test the repository\'s SQL without a database',
+      'Build the service with a plain new',
+      'Ask Spring for the service, without Postgres',
+    ],
+    correct: 1,
+    explain: 'The test builds the service itself and passes in a small class that keeps its data in memory. Spring does not start, and neither does a database or a server. The SQL sits in the real repository, which this test leaves out.',
+  },
+  {
+    q: 'A test puts an order into a small class that keeps orders in a map, runs the service, and then looks at what the map holds. Which kind of double is that class?',
+    options: [
+      'A stub: it gives fixed answers',
+      'A mock: it expects certain calls',
+      'A fake: working, with a shortcut',
+    ],
+    correct: 2,
+    explain: 'A fake has a working implementation with a shortcut: a map in place of a table. The test checks the state afterwards. A mock would check which calls were made, and a stub only gives fixed answers and stores nothing.',
+  },
+  {
+    q: 'A stand-in always returns the same payment reference, whatever it is asked. Which kind of double is it?',
+    options: [
+      'A fake',
+      'A stub',
+      'A mock',
+    ],
+    correct: 1,
+    explain: 'A stub gives canned answers to the calls of a test, and the test checks nothing on the stub itself. A fake really works, with a shortcut. A mock is told which calls to expect.',
+  },
+  {
+    q: 'A test tells a double beforehand: "expect exactly one call of add". Which kind of double is that?',
+    options: [
+      'A fake',
+      'A mock',
+      'A stub',
+    ],
+    correct: 1,
+    explain: 'A mock is pre-programmed with expectations about the calls that it will get, and the test fails when the calls differ. Such a test looks at how the service works, not at what is left afterwards.',
+  },
+  {
+    q: 'A service is rewritten inside, and its results stay the same. Which tests are more likely to break?',
+    options: [
+      'Neither: results are all tests see',
+      'Tests that check state in fakes',
+      'Tests that check calls on mocks',
+    ],
+    correct: 2,
+    explain: 'A test that checks calls repeats how the service works, so it breaks when the service works another way. A test with fakes looks at what is left afterwards, and that did not change.',
+  },
+  {
+    q: 'What does a fake cost, compared with a mock from a library?',
+    options: [
+      'A class to write and keep right',
+      'A database for each of the tests',
+      'A slower start for every test class',
+    ],
+    correct: 0,
+    explain: 'Somebody writes the fake, and keeps it in step with the interface. A mock needs no class. In return, tests with fakes read like the business and survive a change inside the service.',
+  },
+  {
+    q: 'A service has new JdbcOrderRepository(…) in its constructor. Who is in control of that dependency?',
+    options: [
+      'The test, which can pass another class',
+      'Spring, which builds every object by itself',
+      'The service itself: it names the class',
+    ],
+    correct: 2,
+    explain: 'The service\'s own code names the class with the SQL, so nobody else can choose. With constructor injection, that control moves out: whoever builds the service chooses what it gets. That is inversion of control.',
+  },
+  {
+    q: 'What does inversion of control cost?',
+    options: [
+      'The class can no longer be built in tests',
+      'The class no longer shows which object it gets',
+      'The class must now create its dependencies by itself',
+    ],
+    correct: 1,
+    explain: 'The class only says what it needs. To find out which object it really works with, a developer looks at whoever builds it: in the app that is Spring, which picks the object by its type.',
+  },
+  {
+    q: 'With in-memory fakes, a test shows that a failed payment leaves the fakes unchanged. What has it not shown?',
+    options: [
+      'That the database rolls a write back',
+      'That the payment runs before the writes',
+      'That the service asks the payment provider',
+    ],
+    correct: 0,
+    explain: 'A list or a map has no rollback. The test proves the order of the steps: nothing is written before the payment succeeds. Whether a rollback works takes a test against the real database.',
+  },
+  {
+    q: 'Which mistake can a test with in-memory fakes not catch?',
+    options: [
+      'A use case that publishes no event',
+      'A rule that lets anybody else pay',
+      'A missing @Transactional on the use case',
+    ],
+    correct: 2,
+    explain: 'The test builds the service with a plain new, so no proxy and no transaction take part. A missing or skipped @Transactional stays unseen. A wrong rule and a missing event both show in what is left afterwards.',
+  },
+  {
+    q: 'What does a test class with @ApplicationModuleTest start?',
+    options: [
+      'Spring, for the one module it sits in',
+      'The whole app, with all of its modules',
+      'Nothing: it runs on fakes, without any Spring',
+    ],
+    correct: 0,
+    explain: 'Spring Modulith\'s reference: the start is "limited to the application module the test resides in". Spring makes the objects of that one module, and the test replaces what the module needs from the others.',
+  },
+  {
+    q: 'What does such a module test prove that a test with fakes cannot?',
+    options: [
+      'The borders: no module uses hidden classes',
+      'The wiring: Spring can build the module',
+      'The rules: who may pay for what',
+    ],
+    correct: 1,
+    explain: 'It shows that Spring can build the module, and that its listener hears its event. The rules are what the tests with fakes prove, faster and without a database. The borders between the modules are the job of another test, the one with verify().',
+  },
+  {
+    q: 'A test class gets its service from Spring, with @SpringBootTest. What is it then?',
+    options: [
+      'A test of only the module borders',
+      'A fast test of one use case',
+      'A slow test of the whole app',
+    ],
+    correct: 2,
+    explain: '@SpringBootTest starts the whole app, which needs its database. Such a test is slow, and it can fail for reasons that have nothing to do with the rule.',
+  },
+  {
+    q: 'A service\'s dependencies are private fields marked @Autowired. What does that mean for a test without Spring?',
+    options: [
+      'It reaches them only through reflection',
+      'It can pass fakes more easily',
+      'It needs no fakes at all',
+    ],
+    correct: 0,
+    explain: 'With field injection, Spring fills the private fields. A test that builds the service with new has no plain way in: only reflection, which ties the test to the names of private fields. A constructor gives it a plain way.',
+  },
+  {
+    q: 'A fake repository gets its own rules for filtering and sorting, to imitate the database. What is the risk?',
+    options: [
+      'The fake can be wrong, and nothing tests it',
+      'The service must then be changed for the fake',
+      'The tests then need the real database once again',
+    ],
+    correct: 0,
+    explain: 'The more a fake imitates, the more it can differ from the real class, and no test checks the fake itself. So a good fake stays a list or a map.',
+  },
+  {
+    q: 'Spring makes one object of a service and shares it between all requests. What follows for the fields of that service?',
+    options: [
+      'Each request gets its own copy of them',
+      'Nothing about one request may be kept there',
+      'They are emptied by Spring after every call',
+    ],
+    correct: 1,
+    explain: 'That is the singleton scope, Spring\'s default. All requests use the same object at the same time, so a field with data of one request would be seen by the others.',
+  },
+  {
+    q: 'Class A asks for B in its constructor, and B asks for A in its own. What does Spring do?',
+    options: [
+      'It fails at the start of the app',
+      'It builds both, with one of them empty',
+      'It builds A first and adds B later',
+    ],
+    correct: 0,
+    explain: 'Spring cannot build either class without the other, and fails with a BeanCurrentlyInCreationException. This is a cycle between two classes. The test of the module borders does not see it: it looks for cycles between modules.',
+  },
+  {
+    q: 'When does Spring\'s reference advise setter injection?',
+    options: [
+      'Only for a dependency that is optional',
+      'For every dependency that is an interface',
+      'For every service that has several dependencies',
+    ],
+    correct: 0,
+    explain: 'The Spring team generally advocates constructor injection: a dependency can then never be missing. Setter injection is for optional dependencies, which arrive after the object is built.',
+  },
+  {
+    q: 'A service\'s constructor asks for the class JdbcOrderRepository, not for an interface. What can a test pass in?',
+    options: [
+      'Any class with the same methods',
+      'Only that class, or its subclass',
+      'A map, since Java converts it',
+    ],
+    correct: 1,
+    explain: 'Java goes by the declared type. A class with the same methods is still another type, and Java converts nothing. So a fake would have to extend the class with the SQL. With an interface as the type, every class that implements it fits: the one with the SQL, and a plain fake.',
+  },
+  {
+    q: 'How do dependency injection and inversion of control relate?',
+    options: [
+      'They are two names for one thing',
+      'IoC is one form of dependency injection',
+      'Dependency injection is one form of it',
+    ],
+    correct: 2,
+    explain: 'Inversion of control means that a class does not choose its dependencies: whoever builds it does. Passing them in, through a constructor or a setter, is one way to do that. Spring\'s reference: dependency injection "is a specialized form of IoC".',
+  },
+  {
+    q: 'Spring gives a new object for every use of a bean. Which scope is that, and what is it for?',
+    options: [
+      'Prototype: for services shared by requests',
+      'Prototype: for objects that keep state',
+      'Singleton: for objects that keep state',
+    ],
+    correct: 1,
+    explain: 'The prototype scope gives a new object for every use. Spring\'s reference names its use: "for all stateful beans". The singleton scope is the default: one object, shared by all requests, which must keep nothing about one request.',
+  },
+  {
+    q: 'The real repository\'s SQL has a typing mistake. Do the tests with an in-memory fake fail?',
+    options: [
+      'No: the fake never runs that SQL',
+      'Yes: the service calls the repository there',
+      'Yes: the fake implements the same interface',
+    ],
+    correct: 0,
+    explain: 'The fake takes the place of the class with the SQL, so that SQL never runs in these tests. The same holds for a missing constraint and for a lock that does not hold. That is why a few tests against the real database stay necessary.',
+  },
+  {
+    q: 'A fake repository and the class with the SQL implement the same interface. What does that show about the interface?',
+    options: [
+      'It works only with a real database',
+      'It repeats the SQL of the table',
+      'It hides how the data is stored',
+    ],
+    correct: 2,
+    explain: 'The service works the same with a map and with Postgres behind the interface, so the interface says nothing about the storage. That is what the Repository pattern asks for, and the fake is its second, swappable implementation.',
+  },
+  {
+    q: 'The NexEd page shows the check line "at least three test classes, without a database or a server". A test class starts Spring for one module, with @ApplicationModuleTest. Does it probably count for that line?',
+    options: [
+      'Yes: Spring replaces the database with a fake',
+      'Yes: one module is not the whole app',
+      'Probably not: the module may need its database',
+    ],
+    correct: 2,
+    explain: 'Such a test starts Spring for the module, with the module\'s real objects. If one of them needs the database, the test needs it too, and Spring puts no fake in its place. So it comes on top of the tests that build a service with new and in-memory fakes.',
+  },
+]);
+</script>
+</body>
+</html>

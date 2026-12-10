@@ -1,0 +1,385 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>An event that survives a crash, the registry and the outbox: Find the Seams, level 4</title>
+<link rel="stylesheet" href="../assets/style.css">
+<link rel="stylesheet" href="../assets/diagrams.css">
+</head>
+<body>
+<main>
+<header class="lesson-header">
+  <p class="kicker">Level 4, Find the Seams &middot; part 9 of 12 &middot; about 24 minutes</p>
+  <h1>An event that survives a crash, the registry and the outbox</h1>
+</header>
+<p class="steps" data-steps="4">You need this for: step 4 of level 4.</p>
+
+
+<h2>The problem: the event lives in memory</h2>
+<p>Say each sale is announced as an event, and a listener tells the box office after the commit, on another thread (<a href="08-events-inside-the-app.html">Part 8</a>). By then the sale is safe in the database. The event is not: it exists only in the memory of one instance. The event is lost in two cases:</p>
+<ul>
+  <li>The box office is down. The listener throws an exception on its own thread, where no code waits for it. Nothing tries that event again.</li>
+  <li>The instance stops after the commit, before the listener ran.</li>
+</ul>
+<p>In both cases, the sale is saved in Ticket Drop's database, but the box office never hears of it.</p>
+
+<h2>The name of the problem: a dual write</h2>
+<p>One use case must change two systems: Ticket Drop's database and the venue's box office. No transaction covers both. Whichever of the two writes comes first, a crash between them leaves the two systems in disagreement:</p>
+<div class="table-scroll">
+<table>
+  <tr><th>The order</th><th>A crash in between leaves</th></tr>
+  <tr><td>Call the box office, then commit the sale</td><td>A sale at the venue that Ticket Drop does not have</td></tr>
+  <tr><td>Commit the sale, then call the box office</td><td>A sale in Ticket Drop that the venue never hears of</td></tr>
+</table>
+</div>
+<p>This is called the <strong>dual-write problem</strong>.</p>
+
+<h2>The idea: write the message into the same database</h2>
+<p>The second write, the message for the box office, becomes a row in a table of Ticket Drop's own database. That row is written in the same transaction as the sale. Now there is one write: the sale and the message are both saved, or neither is. A separate step delivers the message afterwards, and then marks the row as done.</p>
+<p>This is the <strong>transactional outbox</strong> pattern: store the message "as part of the transaction that updates the business entities" (<a href="https://microservices.io/patterns/data/transactional-outbox.html">microservices.io, Transactional outbox</a>).</p>
+
+<h2>How Spring Modulith does it: the event publication registry</h2>
+<p>Spring Modulith checks the borders between the modules of <a href="06-a-modular-monolith.html">Part 6</a>. The same library also brings the transactional outbox pattern, for events inside an app. It calls the pattern the <strong>event publication registry</strong>. The registry runs inside each instance of the app. It keeps its rows in the table <code>event_publication</code>, in the app's own Postgres. All instances of the app share that one table.</p>
+<p>It acts at three moments (Spring Modulith's reference):</p>
+<ol>
+  <li><strong>At <code>publishEvent</code>:</strong> it writes one row for each listener of the event that waits for the commit, such as one marked <code>@ApplicationModuleListener</code> (<a href="08-events-inside-the-app.html">Part 8</a>), "as part of the original business transaction". The row is open. A plain <code>@EventListener</code> gets no row.</li>
+  <li><strong>When the listener returns normally:</strong> the row gets its completion date. It is done.</li>
+  <li><strong>When the listener throws:</strong> "the log entry stays untouched". The row stays open, so the event can be delivered again.</li>
+</ol>
+<figure class="diagram">
+<svg viewBox="0 0 640 246" role="img" aria-labelledby="d10-title">
+  <title id="d10-title">The life of one row in the event publication registry. The sale's transaction marks the seat as sold, adds the order and writes an open row for the event, then commits. In the first case, the listener calls the box office, the box office says yes, and the row is marked as done. In the second case, the box office is down, the listener throws, and the row stays open. A later delivery tries again, and then the row is done.</title>
+  <defs>
+    <marker id="d10-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" class="dg-arrow" />
+    </marker>
+  </defs>
+  <rect x="10" y="10" width="620" height="70" rx="6" class="dg-soft" />
+  <text x="22" y="28" class="dg-muted">the sale's transaction: all three are saved, or none</text>
+  <rect x="20" y="36" width="130" height="34" rx="4" class="dg-box" />
+  <text x="85" y="58" text-anchor="middle" class="dg-text">seat sold</text>
+  <rect x="160" y="36" width="130" height="34" rx="4" class="dg-box" />
+  <text x="225" y="58" text-anchor="middle" class="dg-text">order added</text>
+  <rect x="300" y="36" width="320" height="34" rx="4" class="dg-core" />
+  <text x="460" y="58" text-anchor="middle" class="dg-text">one row in event_publication: open</text>
+
+  <text x="10" y="112" class="dg-muted">after the commit, the box office is up</text>
+  <rect x="10" y="120" width="170" height="40" rx="4" class="dg-box" />
+  <text x="95" y="145" text-anchor="middle" class="dg-text">the listener calls it</text>
+  <path d="M 180 140 L 208 140" class="dg-line" marker-end="url(#d10-arrow)" />
+  <rect x="210" y="120" width="170" height="40" rx="4" class="dg-box" />
+  <text x="295" y="145" text-anchor="middle" class="dg-text">the box office says yes</text>
+  <path d="M 380 140 L 408 140" class="dg-line" marker-end="url(#d10-arrow)" />
+  <rect x="410" y="120" width="220" height="40" rx="4" class="dg-core" />
+  <text x="520" y="145" text-anchor="middle" class="dg-good">the row is done</text>
+
+  <text x="10" y="192" class="dg-muted">after the commit, the box office is down</text>
+  <rect x="10" y="200" width="170" height="40" rx="4" class="dg-box" />
+  <text x="95" y="225" text-anchor="middle" class="dg-text">the listener throws</text>
+  <path d="M 180 220 L 208 220" class="dg-line" marker-end="url(#d10-arrow)" />
+  <rect x="210" y="200" width="170" height="40" rx="4" class="dg-box-bad" />
+  <text x="295" y="225" text-anchor="middle" class="dg-bad">the row stays open</text>
+  <path d="M 380 220 L 408 220" class="dg-line dg-dashed" marker-end="url(#d10-arrow)" />
+  <rect x="410" y="200" width="220" height="40" rx="4" class="dg-box" />
+  <text x="520" y="225" text-anchor="middle" class="dg-text">a later delivery tries again</text>
+</svg>
+<figcaption>The sale's transaction marks the seat as sold, adds the order and writes an open row in event_publication: all three are saved, or none. If the box office is up, the listener calls it, the box office says yes, and the row is done. If the box office is down, the listener throws, and the row stays open: a later delivery tries again.</figcaption>
+</figure>
+<p>For the box office, the separate step of the outbox pattern is the listener: after the commit it calls the box office, and its row is done when it returns normally.</p>
+<p>An example with made-up numbers. Say one listener hears each sale, the one that tells the box office. Say 10 sales are made while the box office works, and then 20 more while it refuses every call. This table counts the rows in <code>event_publication</code>, and the sales that the box office has:</p>
+<div class="table-scroll">
+<table>
+  <tr><th>When</th><th>Rows in <code>event_publication</code></th><th>Of them, open</th><th>Sales that the box office has</th></tr>
+  <tr><td>After the 10 sales with the box office working</td><td>10</td><td>0</td><td>10</td></tr>
+  <tr><td>After 20 more sales, while the box office refused every call</td><td>30</td><td>20</td><td>10</td></tr>
+  <tr><td>After the box office took calls again, and the open rows were delivered again</td><td>30</td><td>0</td><td>30, each sale once</td></tr>
+</table>
+</div>
+<p>The NexEd page asks you to "see that the event publication registry keeps an event that was not handled yet". In your own app, that takes two counts: the rows of the table, and of them the open ones, which have no completion date yet. Compare both with the sales that the box office received: before it refuses calls, while it refuses, and after it takes calls again.</p>
+
+<h2>Who delivers again</h2>
+<p>The registry keeps the open rows, but it does not hand them to the listener again by itself. Something must trigger that, and there are two ways.</p>
+<p>The first way works when an instance of the app starts. It is one line in <code>application.properties</code>, the app's settings file, and it is off by default:</p>
+<pre><code>spring.modulith.events.republish-outstanding-events-on-restart=true</code></pre>
+<p>The second way works while the app runs. Here nothing happens by itself, so a team writes a job that asks the registry to deliver the open rows again. For example:</p>
+<pre><code>@Scheduled(fixedDelay = 10_000)
+void redeliverOpenRows() {
+    publications.<mark>resubmitIncompletePublicationsOlderThan</mark>(Duration.ofSeconds(5));
+}</code></pre>
+<ul>
+  <li><code>@Scheduled(fixedDelay = 10_000)</code>: Spring runs the method again and again, with a pause in between. The pause is given in milliseconds: here 10 seconds.</li>
+  <li><code>publications.resubmitIncompletePublicationsOlderThan(…)</code>: <code>publications</code> is Spring Modulith's object for the open rows, an <code>IncompleteEventPublications</code>. The method sits in a class that Spring manages, a bean, and Spring passes <code>publications</code> to that class's constructor. The call asks it to deliver again every open row that is older than 5 seconds. A row that was written a moment ago may still be in its first delivery.</li>
+</ul>
+<p>The 10 and the 5 seconds are examples, and both are choices. A shorter pause tells the venue sooner, and asks the database more often. A lower age picks up a failed delivery sooner, and more often picks up one that is still running.</p>
+
+<h2>What it gives: at-least-once delivery</h2>
+<p>With the registry and a retry, an event is never lost. But it can now reach its listener more than once:</p>
+<ul>
+  <li>The listener did its work, and the instance stopped before the row was marked as done.</li>
+  <li>A retry may pick up a row whose first delivery is slow, and still running. A delivery can take longer than the age that the call above asks for, for example when the venue is slow to respond. Spring Modulith's reference does not say that the call skips such a row, so count on a repeat.</li>
+  <li>Three instances each run the retry job, and all three read the same table. The reference does not say that one instance leaves a row to another. So count on each of them delivering the same open rows.</li>
+</ul>
+<p>That is <strong>at-least-once delivery</strong>: never lost, sometimes repeated. The outbox pattern's own page says so: the step that delivers "might publish a message more than once". Its conclusion: "a message consumer must be idempotent", which means that a repeat does no harm. <a href="12-exactly-once.html">Part 12</a> builds that.</p>
+
+<h2>The four ways, side by side</h2>
+<div class="table-scroll">
+<table>
+  <tr><th>The way to tell the box office</th><th>Does the buyer wait for the venue?</th><th>Can a sale stay unreported?</th><th>What it adds</th></tr>
+  <tr><td>A call inside the sale's transaction</td><td>Yes. And while the box office is down, no sale goes through</td><td>No. But the venue can get a sale that was rolled back</td><td>Nothing</td></tr>
+  <tr><td>A call after the commit, kept in memory only</td><td>No</td><td>Yes: when the instance stops, or the box office is down</td><td>Nothing</td></tr>
+  <tr><td>An event with the registry and a retry</td><td>No</td><td>No</td><td>A table, a retry job, and repeats to filter out</td></tr>
+  <tr><td>A message broker, with an outbox table in front of it (level 7)</td><td>No</td><td>No</td><td>One more system to run, and the outbox table</td></tr>
+</table>
+</div>
+<p>The level asks for events with the registry: its NexEd page wants the modules to "tell each other what happened with events inside the application", and has you see the registry keep an event. Whether and how the open rows are delivered again is yours to decide. Your ADR weighs your way against the others. The page asks the ADR for two things: "what happens when the box office is down, and what it costs". Each row of the table answers both.</p>
+
+
+<h2>Traps</h2>
+<ul>
+  <li><p>If a team switches on only the delivery when an instance starts, the sales made while the box office was down wait until somebody restarts an instance. And Spring Modulith's reference warns about that setting where several instances run: "Usually not recommended in multi-instance deployments as other instances might still be processing events."</p>
+  </li>
+  <li>If the listener catches the box office's error and only logs it, the listener returns normally. The registry then marks the row as done, and the sale is never reported. A listener that failed must throw.</li>
+  <li><p>If the box office stays down for hours, the open rows pile up, and every retry tries all of them. A limit on the rows per retry stops that. Since version 2.0, Spring Modulith has an option for it: <code>ResubmissionOptions.defaults().withMaxInFlight(…)</code>. With it, "for each re-submission attempt, only a number less than or equal to the configured value will be resubmitted". It goes into another call on the same object, <code>resubmitIncompletePublications(…)</code> (Spring Modulith's Javadoc for version 2.0, read in December 2026). The price: after a long outage, the venue catches up more slowly.</p>
+  </li>
+</ul>
+
+<dl class="terms">
+  <dt>Dual-write problem</dt>
+  <dd>Two systems must both get the same news, such as Ticket Drop's database and the venue's box office, and no transaction covers both. A crash between the two writes loses the news in one of them, or invents it.
+    <span class="avoid">Also called: dual write.</span></dd>
+  <dt>Transactional outbox</dt>
+  <dd>The message is first saved in the database, in the same transaction as the business change. A separate step delivers it afterwards, and can deliver it again.
+    <span class="avoid">Also called: outbox pattern.</span></dd>
+  <dt>Event publication registry</dt>
+  <dd>A table (<code>event_publication</code>) where Spring Modulith logs each event per listener, in the publisher's transaction. A failed listener leaves its row open (incomplete, in Spring's words), so the event can be resubmitted. For example, a retry job can resubmit the open rows every few seconds.</dd>
+  <dt>At-least-once delivery</dt>
+  <dd>A message is delivered until one delivery is confirmed: it is never lost, but it can arrive more than once.</dd>
+</dl>
+
+
+
+<details>
+  <summary>FAQ (4 questions)</summary>
+  <p><strong>Is there a delivery that never repeats an event?</strong> Yes: at-most-once delivery. The app would mark the event's row as done first, and only then deliver the event. Then an event would never arrive twice. But sometimes it would not arrive at all. A consumer can drop a repeat, but nobody can bring back a lost report. So at-least-once delivery fits a sale report.</p>
+  <p><strong>Do the rows that are done stay in the table for ever?</strong> By default, yes: a done row only gets its completion date, and a team cleans the table up itself. The setting <code>spring.modulith.events.completion-mode</code> has two other modes. <code>DELETE</code> removes a row when it is done. <code>ARCHIVE</code> moves it to a second table (Spring Modulith's reference).</p>
+  <p><strong>Is the registry a message queue?</strong> No. It is one table, and a delivery inside the same app. No other program can subscribe to it. A queue between programs is level 7's subject.</p>
+  <p><strong>What do the later levels do with the registry?</strong> The registry works inside one app only, and level 5 cuts the app into services. So from level 5 on, the registry cannot carry an event from one service to another. A message broker does that, at level 7.</p>
+</details>
+
+<h2>Check yourself</h2>
+<div id="quiz"></div>
+<p>Primary source: <a href="https://docs.spring.io/spring-modulith/reference/2.0/events.html">Spring Modulith reference, Working with Application Events</a>. Read its section on the event publication registry.</p>
+
+<hr>
+<footer class="lesson-footer">
+  <p>Previous: <a href="08-events-inside-the-app.html">Events inside the app, say what happened and do not call</a>. Next: <a href="10-tests-with-in-memory-fakes.html">Tests with in-memory fakes, a use case without database or server</a>. <a href="index.html">All parts of level 4</a>.</p>
+</footer>
+</main>
+<script src="../assets/quiz.js"></script>
+<script>
+renderQuiz('quiz', [
+  {
+    q: 'A listener hears a plain Spring event after the commit, on another thread. The instance stops right after the commit, before the listener ran. What happens to the event?',
+    options: [
+      'It is delivered when the instance restarts',
+      'It is lost: it lived in memory',
+      'It is rolled back with the sale',
+    ],
+    correct: 1,
+    explain: 'The use case is safe in the database, but the event existed only in the memory of that one instance. When the instance stops, nothing remembers that a listener still had to run.',
+  },
+  {
+    q: 'A use case must change its own database and another company\'s system. Why can no order of the two writes be safe?',
+    options: [
+      'No transaction covers both of the systems',
+      'The database may commit before the call',
+      'The other system may answer too slowly',
+    ],
+    correct: 0,
+    explain: 'This is the dual-write problem. Whichever write comes first, a crash between the two leaves one system with the news and the other without it. A slow answer is another problem, and committing first is one of the two orders: it fails too.',
+  },
+  {
+    q: 'A bank first calls the tax office about a transfer, and then commits the transfer. It crashes in between. What is left?',
+    options: [
+      'A transfer in the bank\'s database only',
+      'A transfer at the tax office only',
+      'Nothing: the call is rolled back too',
+    ],
+    correct: 1,
+    explain: 'The call already happened, and no rollback reaches another system. The commit never happened. So the tax office knows a transfer that the bank does not have.',
+  },
+  {
+    q: 'In the transactional outbox pattern, who delivers the message to the other system?',
+    options: [
+      'The database, with a trigger inside',
+      'A separate step, after the commit',
+      'The use case, before its commit',
+    ],
+    correct: 1,
+    explain: 'The use case only saves the message, as a row in the app\'s own database, in the same transaction as the business change. So both are saved, or neither is. A separate step delivers the message afterwards, and can deliver it again.',
+  },
+  {
+    q: 'When does Spring Modulith\'s event publication registry write its row for a listener?',
+    options: [
+      'At publishEvent, in the publisher\'s transaction',
+      'When the listener has finished successfully',
+      'After the commit, before the listener',
+    ],
+    correct: 0,
+    explain: 'The row is written "as part of the original business transaction", and it is open. When the listener returns normally, the row gets its completion date.',
+  },
+  {
+    q: 'A listener throws an exception. What does the registry do with its row?',
+    options: [
+      'Marks the row done',
+      'Deletes the row quietly',
+      'Leaves the row open',
+    ],
+    correct: 2,
+    explain: 'Spring Modulith\'s reference: "the log entry stays untouched". The row stays open, so the event can be delivered again.',
+  },
+  {
+    q: 'The box office was down for an hour. Of the two ways to deliver again, only the setting for a restart is switched on, and no instance restarted since. When are that hour\'s sales reported?',
+    options: [
+      'Not before an instance of the app restarts',
+      'Never: an open row is delivered only once',
+      'A few seconds after the box office returns',
+    ],
+    correct: 0,
+    explain: 'The registry keeps the open rows, but does not deliver them by itself. With that one setting, they are delivered again when an instance starts. While the app runs, nothing happens by itself: that takes a retry job.',
+  },
+  {
+    q: 'The redelivery at a restart is switched on, and three instances run. Why does Spring Modulith\'s reference warn about that?',
+    options: [
+      'Only one instance may ever read the table',
+      'A restart always deletes the open rows first',
+      'Another instance may still be handling those events',
+    ],
+    correct: 2,
+    explain: 'The reference: "other instances might still be processing events". The instance that starts sees the open rows of all instances, and delivers them again, also the ones that another instance is busy with.',
+  },
+  {
+    q: 'A retry job asks only for open rows that are older than a few seconds. Why not for every open row?',
+    options: [
+      'A young row has no completion date yet',
+      'A young row belongs to another instance\'s job',
+      'Its first delivery may still be running now',
+    ],
+    correct: 2,
+    explain: 'Every open row lacks a completion date, the young ones and the old ones. But a row that was written a moment ago may still be in its first delivery. Delivering it again at once would repeat an event for no reason. All instances read the same table, so no row belongs to one of them.',
+  },
+  {
+    q: 'A team shortens the pause of its retry job from a minute to a second. What does that cost?',
+    options: [
+      'More rows in the table',
+      'More queries on the database',
+      'More events that get lost',
+    ],
+    correct: 1,
+    explain: 'Each run of the job asks the database for the open rows. A shorter pause tells the other system sooner after an outage, and asks the database more often. No event is lost either way, and the number of rows does not change.',
+  },
+  {
+    q: 'What can the registry with a retry job not promise?',
+    options: [
+      'That each listener runs only once per event',
+      'That no event is lost in a crash',
+      'That a failed delivery is tried again later',
+    ],
+    correct: 0,
+    explain: 'It gives at-least-once delivery: never lost, sometimes repeated. A listener can run twice for one event, for example when an instance stops before the row is marked as done.',
+  },
+  {
+    q: 'Delivery is at-least-once, and a repeat does harm at the receiving system. Who must deal with that?',
+    options: [
+      'The publisher: it publishes more carefully',
+      'The registry: it delivers only once',
+      'The consumer: it drops the repeats',
+    ],
+    correct: 2,
+    explain: 'The registry cannot promise a single delivery, and the publisher publishes each event once already. The outbox pattern\'s own page concludes: "a message consumer must be idempotent". So the consumer makes sure that a repeat changes nothing.',
+  },
+  {
+    q: 'A listener catches the other system\'s error, logs it, and returns. What does the registry do?',
+    options: [
+      'It keeps the row open for a retry',
+      'It rolls back the sale that was announced',
+      'It marks the row done: nothing is retried',
+    ],
+    correct: 2,
+    explain: 'The registry sees a normal return, so the row gets its completion date. The message is never delivered. A listener that failed must throw.',
+  },
+  {
+    q: 'Compared with a call inside the sale\'s transaction, what does an event with the registry and a retry add?',
+    options: [
+      'One more system to install and run',
+      'A table, a retry job, and repeats',
+      'A wait for every buyer at checkout',
+    ],
+    correct: 1,
+    explain: 'The buyer no longer waits for the other system, and no sale stays unreported. The price is a table, a job that delivers again, and repeats that the receiving side must filter out. One more system to run is the price of a message broker.',
+  },
+  {
+    q: 'An app marks an event\'s row as done first, and only then delivers the event. Which delivery is that?',
+    options: [
+      'At-most-once: never twice, sometimes not at all',
+      'At-least-once: never lost, but sometimes delivered twice',
+      'Exactly once: never lost and never repeated',
+    ],
+    correct: 0,
+    explain: 'If the instance stops after the mark and before the delivery, nothing delivers the event again. So it never arrives twice, but sometimes not at all. A consumer can drop a repeat, but nobody can bring back a lost message.',
+  },
+  {
+    q: 'Can another program subscribe to the event publication registry?',
+    options: [
+      'Yes, if it can read that table',
+      'No: it delivers inside the one app',
+      'Yes: it is a queue in Postgres',
+    ],
+    correct: 1,
+    explain: 'The registry is one table, and a delivery to listeners inside the same app. It is not a queue between programs.',
+  },
+  {
+    q: 'The registry is in place. While the box office refuses every call, twenty sales are made. What do the rows of those twenty sales look like right after?',
+    options: [
+      'They are gone: failed events are removed',
+      'They are there, each marked as done',
+      'They are there, without a completion date',
+    ],
+    correct: 2,
+    explain: 'Each sale writes its row in the sale\'s own transaction. The listener throws, so the row stays as it is: open, without a completion date. When the open rows are delivered again and the box office takes the calls, they get their date.',
+  },
+  {
+    q: 'A listener hears a plain Spring event after the commit, on another thread. The system that it calls is down, and the listener throws. What happens to the event?',
+    options: [
+      'The use case is rolled back too',
+      'It is lost: nothing tries it again',
+      'Spring delivers it again a little later',
+    ],
+    correct: 1,
+    explain: 'The listener throws on its own thread, where no code waits for it. The use case has committed long before, so nothing is rolled back. And without a registry, nothing remembers the event, so nothing delivers it again.',
+  },
+  {
+    q: 'By default, what happens to a row of the registry when its listener has finished?',
+    options: [
+      'It stays, with a completion date',
+      'It moves to an archive table',
+      'It is deleted from the table',
+    ],
+    correct: 0,
+    explain: 'By default, a done row only gets its completion date, and a team cleans the table up itself. Deleting the row and moving it to a second table are the two other completion modes, which a setting switches on.',
+  },
+  {
+    q: 'After a long outage, thousands of open rows wait. A team limits the number of rows per retry. What is the price?',
+    options: [
+      'Each retry now repeats every single row',
+      'The other system catches up more slowly',
+      'Some of the open rows are lost',
+    ],
+    correct: 1,
+    explain: 'With a limit, each retry delivers a part of the open rows, so it takes more retries until the other system has them all. No row is lost: the rest stays open for the next retry.',
+  },
+]);
+</script>
+</body>
+</html>

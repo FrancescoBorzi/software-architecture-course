@@ -1,0 +1,380 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>One owner per table: Find the Seams, level 4</title>
+<link rel="stylesheet" href="../assets/style.css">
+<link rel="stylesheet" href="../assets/diagrams.css">
+</head>
+<body>
+<main>
+<header class="lesson-header">
+  <p class="kicker">Level 4, Find the Seams &middot; part 7 of 12 &middot; about 25 minutes</p>
+  <h1>One owner per table</h1>
+</header>
+<p class="steps" data-steps="3">You need this for: step 3 of level 4.</p>
+
+
+<h2>The problem: the database has no borders</h2>
+<p>Say the Java classes are cut into modules, and a test checks their borders (<a href="06-a-modular-monolith.html">Part 6</a>). The tables are not cut. The SQL of any module can read or change any table.</p>
+<p>As handed out, Ticket Drop's query for "My tickets" reads three tables in one statement:</p>
+<pre><code>SELECT o.id, e.name AS event, s.label AS seat, o.amount_cents, o.payment_ref
+  FROM orders o <mark>JOIN seats s</mark> ON s.id = o.seat_id <mark>JOIN events e</mark> ON e.id = o.event_id
+ WHERE o.customer = ? ORDER BY o.id</code></pre>
+<ul>
+  <li><code>FROM orders o</code>: the orders.</li>
+  <li><code>JOIN seats s</code> and <code>s.label AS seat</code>: the seat's label, read straight from the table of the seats.</li>
+  <li><code>JOIN events e</code> and <code>e.name AS event</code>: the concert's name, read straight from the table <code>events</code>, which holds the concerts.</li>
+</ul>
+<p>Say the seats end up in one module, and the orders in a second one, whose "My tickets" reads the table of the seats. The NexEd page asks: "What would break in the second module if the first one changed its tables?" Here the answer is plain. If the column <code>label</code> of the seats gets another name, "My tickets" breaks, in code that nobody touched.</p>
+
+<h2>The idea: only the owner names a table</h2>
+<p>Each table gets <strong>one owner</strong>: one module. Only that module's code names the table in SQL. Every other module asks the owner through its API, or stores what it needs itself.</p>
+<p>Nothing enforces this rule by itself. The section "Who checks the rule" below shows one way to check it: a search over the source files.</p>
+<p>The rule has a name among people who build services: "Private-tables-per-service". There, each service "owns a set of tables that must only be accessed by that service" (<a href="https://microservices.io/patterns/data/database-per-service.html">microservices.io, Database per service</a>). A module of one app can keep the same rule.</p>
+<p>Which module owns which of Ticket Drop's tables follows from your own modules. So the picture shows the web shop of <a href="06-a-modular-monolith.html">Part 6</a>, with three of its modules.</p>
+<figure class="diagram">
+<svg viewBox="0 0 640 226" role="img" aria-labelledby="d8-title">
+  <title id="d8-title">Tables and their owners, in a web shop. The module order owns the tables orders and order_lines. The module inventory owns the table stock. The module shipping owns the table shipment_bookings. Order reaches the stock through inventory's API, which is allowed. SQL from order straight on the table stock is marked as not allowed.</title>
+  <defs>
+    <marker id="d8-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" class="dg-arrow" />
+    </marker>
+    <marker id="d8-bad" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" class="dg-arrow-bad" />
+    </marker>
+  </defs>
+  <rect x="10" y="10" width="180" height="60" rx="4" class="dg-box" />
+  <text x="100" y="36" text-anchor="middle" class="dg-label">module order</text>
+  <text x="100" y="56" text-anchor="middle" class="dg-muted">its own SQL</text>
+  <rect x="230" y="10" width="180" height="60" rx="4" class="dg-box" />
+  <text x="320" y="36" text-anchor="middle" class="dg-label">module inventory</text>
+  <text x="320" y="56" text-anchor="middle" class="dg-muted">its API: Stock</text>
+  <rect x="450" y="10" width="180" height="60" rx="4" class="dg-box" />
+  <text x="540" y="36" text-anchor="middle" class="dg-label">module shipping</text>
+  <text x="540" y="56" text-anchor="middle" class="dg-muted">its own SQL</text>
+
+  <path d="M 190 30 L 228 30" class="dg-line" marker-end="url(#d8-arrow)" />
+  <text x="209" y="22" text-anchor="middle" class="dg-good">asks</text>
+
+  <path d="M 100 70 L 100 142" class="dg-line" marker-end="url(#d8-arrow)" />
+  <path d="M 320 70 L 320 142" class="dg-line" marker-end="url(#d8-arrow)" />
+  <path d="M 540 70 L 540 142" class="dg-line" marker-end="url(#d8-arrow)" />
+  <path d="M 150 70 L 262 142" class="dg-line-bad dg-dashed" marker-end="url(#d8-bad)" />
+  <text x="196" y="134" text-anchor="end" class="dg-bad">not allowed</text>
+
+  <rect x="10" y="144" width="180" height="60" rx="10" class="dg-soft" />
+  <text x="100" y="170" text-anchor="middle" class="dg-muted">tables</text>
+  <text x="100" y="190" text-anchor="middle" class="dg-mono">orders, order_lines</text>
+  <rect x="230" y="144" width="180" height="60" rx="10" class="dg-soft" />
+  <text x="320" y="170" text-anchor="middle" class="dg-muted">table</text>
+  <text x="320" y="190" text-anchor="middle" class="dg-mono">stock</text>
+  <rect x="450" y="144" width="180" height="60" rx="10" class="dg-soft" />
+  <text x="540" y="170" text-anchor="middle" class="dg-muted">table</text>
+  <text x="540" y="190" text-anchor="middle" class="dg-mono">shipment_bookings</text>
+</svg>
+<figcaption>In the web shop, each table belongs to one module: order owns orders and order_lines, inventory owns stock, and shipping owns shipment_bookings. That last table lists the parcels that shipping booked with the carrier. Order gets to the stock only by asking inventory, through its API Stock. Order's own SQL never names the table of inventory.</figcaption>
+</figure>
+
+<h2>Three things that the rule changes</h2>
+<ol>
+  <li><p><strong>No SQL on a table of another module.</strong> In the web shop, the module order does not run <code>UPDATE stock</code>. It calls inventory: <code>stock.reserve(productId)</code>.</p></li>
+  <li><p><strong>No join across modules.</strong> A join names two tables in one statement. If the two tables have different owners, that statement belongs in neither module.</p>
+  <p>Ticket Drop's query for "My tickets" is such a case, when the tables <code>seats</code> and <code>events</code> get another owner than the table <code>orders</code>. The module with the orders may then no longer name those two tables. But "My tickets" must still show the seat's label and the concert's name. The section "The choice: three ways to show the concert's name" below compares the ways to get them.</p></li>
+  <li><p><strong>No foreign key across modules.</strong> A foreign key makes the database refuse a row that points to a row that is not there. Say the web shop's table <code>order_lines</code> points to the catalogue's table <code>products</code>. With the key, its column for the product reads:</p>
+<pre><code>product_id   int NOT NULL REFERENCES products (id),</code></pre>
+  <p>Without the key, the order line still holds the product's number. But the database no longer checks that number against the table of the products:</p>
+<pre><code>product_id   int NOT NULL,</code></pre>
+  <p>The gain is that the catalogue can change or move its tables without the module order. The cost is that the database no longer refuses an order line for a product that does not exist. The code must refuse such a line itself.</p>
+  <p>As handed out, Ticket Drop's table <code>orders</code> has two foreign keys: one to <code>seats</code> and one to <code>events</code>. Whether they cross a border depends on your modules.</p></li>
+</ol>
+<p>One thing may still cross a border: a transaction. A use case of one module can call another module, and both sets of writes commit together (<a href="04-one-transaction-per-use-case.html">Part 4</a>). What may not cross is a single SQL statement.</p>
+
+<h2>Denormalisation: one fact stored twice, on purpose</h2>
+<p>The example is the web shop's again. Say Anna buys the product "Blue teapot". That name stands in one place only: one row of the catalogue's table <code>products</code>. Anna's order line holds only the number of that row, in its column <code>product_id</code>. To show the name on the page "My orders", a query follows the number to the row, with a join.</p>
+<p>Tables built this way are called <strong>normalised</strong>: each fact is stored once, and every other row points to it by its number.</p>
+<p>Without the join, the order line carries the name itself. The catalogue's table <code>products</code> still has its row for the teapot:</p>
+<div class="table-scroll">
+<table>
+  <tr><th><code>id</code></th><th><code>name</code></th></tr>
+  <tr><td>7</td><td>Blue teapot</td></tr>
+</table>
+</div>
+<p>And Anna's row in the table <code>order_lines</code>, which the module order owns, now holds that name too:</p>
+<div class="table-scroll">
+<table>
+  <tr><th><code>product_id</code></th><th><code>product_name</code></th></tr>
+  <tr><td>7</td><td>Blue teapot</td></tr>
+</table>
+</div>
+<p>Now the name stands twice: in the catalogue's table <code>products</code>, and in Anna's order line. Storing one fact in two places on purpose is called <strong>denormalisation</strong>. The words "on purpose" matter: the team chooses the second place, and it knows what that place costs.</p>
+<p>The usual reason to denormalise is speed: a join can be slow, and a read from one table needs none. Wikipedia calls denormalization "a strategy used on a previously-normalized database to increase performance" (<a href="https://en.wikipedia.org/wiki/Denormalization">Denormalization</a>). Here the reason is another one: the SQL of the module order may not name the catalogue's tables at all.</p>
+<p><strong>What it gains.</strong></p>
+<ul>
+  <li>"My orders" reads one module's own tables. It needs no join across a border and no call into the catalogue.</li>
+  <li>The catalogue can rename or rebuild its tables, and "My orders" keeps working.</li>
+</ul>
+<p><strong>What it costs.</strong> The two places can disagree. Say the catalogue renames the product to "Blue teapot, 1 litre". The row in <code>products</code> gets the new name. Anna's order line keeps "Blue teapot", and nothing in the database notices the difference.</p>
+<p>So for every fact that a team stores twice, it must answer one question: may the second place hold an old value?</p>
+<ul>
+  <li><strong>Yes, an old value is fine.</strong> Say the shop's team decides that an order must keep showing the name under which Anna bought the product. Then the module order writes the name once, at the sale, and never again. The cost is a little more data in each order line, and a page that shows another name than the catalogue does.</li>
+  <li><strong>No, it must show today's value.</strong> Say the team decides that "My orders" must show the new name. Then the catalogue must tell the module order about every rename, for example with an event (<a href="08-events-inside-the-app.html">Part 8</a>). And the module order must update all its lines for that product. That is more code, and for a short time the two places still differ.</li>
+</ul>
+<p>Level 8 builds on the second answer: it keeps a table that is made only for reading, and events keep that table up to date.</p>
+<p>In both cases, only the owner changes the fact: the catalogue's row says what the product is called today. The second place is for showing. For a decision, a module asks the owner (Traps, below).</p>
+<p>When is storing a fact twice worth its cost? Across two modules, it is one way to do without the join: the next section compares it with two other ways. Inside one module, a join is allowed and always shows today's value. So the tables inside a module usually stay normalised.</p>
+
+<h2>The choice: three ways to show the concert's name</h2>
+<p>Back to Ticket Drop's "My tickets". Say the concerts belong to another module than the orders. Then there are three ways to show a concert's name on a ticket:</p>
+<div class="table-scroll">
+<table>
+  <tr><th>The way</th><th>What "My tickets" shows</th><th>What it costs</th></tr>
+  <tr><td>A join on the other module's tables</td><td>Today's name</td><td>"My tickets" breaks when the owner changes its tables, and the test of the borders does not notice</td></tr>
+  <tr><td>A call into the owner at every read</td><td>Today's name</td><td>One more call for every list. If the owner later becomes a service of its own (level 5), "My tickets" probably fails whenever that service is down, because a call to a service that is down fails</td></tr>
+  <tr><td>The name stored with the order (denormalised)</td><td>The name at the moment of the sale, also after the concert is renamed</td><td>The concert's name is stored twice: in its owner's table, and with the order. When the concert is renamed, the order keeps the old name. So "My tickets" then shows another name than it did before this level, and the NexEd page asks that "Behaviour stays the same"</td></tr>
+</table>
+</div>
+<p>The first way breaks this part's rule, so it is here only to compare. The choice is between the other two. It turns on the question above: may a ticket show an old name, or must it show today's?</p>
+
+<p>A constraint that looks at one table only, such as a unique constraint, stays where it was. Say the table of the orders allows one order per seat, with a unique constraint (level 1). That check needs no table of another module, so the rule of this part does not touch it. The guard against a double click (<a href="04-one-transaction-per-use-case.html">Part 4</a>) already stops a second sale in the app's code. The constraint is the database's own last check: Postgres checks it on every write, whichever code sends the write (<a href="https://www.postgresql.org/docs/18/ddl-constraints.html">PostgreSQL, Constraints</a>).</p>
+
+<h2>The cache and the replica belong to the owner too</h2>
+<p>Since level 3, Ticket Drop has a cache and a replica, a second Postgres that serves reads (<a href="../03-cheap-wins-first/index.html">level 3</a>). Say its seat maps come from both. The NexEd page asks that both "end up inside the module that owns the data". So the module that owns the table <code>seats</code> alone decides where a seat map comes from.</p>
+<p>Say Anna buys seat B12. The code of the sale asks the owner of the seats to mark the seat as sold, with one call. The owner marks B12 as sold in its table. If its cache is cleared when a seat changes (level 3), the owner clears it too. Otherwise a seat map in the cache would still show B12 as held.</p>
+<p>The caller does not have to clear a cache. It does not even have to know that the owner has one. So the owner can change its cache, or drop it, and the caller's code stays as it is.</p>
+
+<h2>Who checks the rule</h2>
+<p>Neither the database nor the test of the borders checks it. The test of the borders does not read SQL (<a href="06-a-modular-monolith.html">Part 6</a>). And the database lets the app's one database user touch every table.</p>
+<p>One way to check it: a search over the source files, run with every build. For one table, the search prints every file in which that table's name follows one of the SQL words <code>from</code>, <code>join</code>, <code>update</code> and <code>into</code>. The rule holds when every file that it prints lies in the owner's package.</p>
+<p>The price: the search finds only SQL that is written out as text. It misses a table name that the code puts together at run time.</p>
+
+<h2>Traps</h2>
+<ul>
+  <li>If a foreign key between the tables of two modules stays, the database ties the two modules together. The owner of the table that the key points to can no longer rebuild or move that table alone.</li>
+  <li>If a module decides on a fact that it stored itself, such as a seat's status that it noted earlier, it decides on old data. A denormalised fact is for showing. For a decision, a module asks the owner.</li>
+  <li><p>If the owner clears its cache before the caller's transaction commits, a reader can put the seat's old status back into the cache. Say the sale marks seat B12 as sold, and the owner clears its cache before the commit. In that moment, a visitor loads the seat map. The visitor still gets "held" from the database, because the sale has not committed yet. And the cache keeps that "held".</p>
+  <p>So an owner that clears its cache on a change clears it only after the commit.</p></li>
+</ul>
+
+<dl class="terms">
+  <dt>One owner per table</dt>
+  <dd>Only one module's code names a table in SQL. Other modules ask the owner, or keep their own copy. No join and no foreign key crosses a module border.</dd>
+  <dt>Denormalisation</dt>
+  <dd>Storing the same fact in two places on purpose. For example: an order line keeps the product's name as it was at the sale.</dd>
+</dl>
+
+
+
+<details>
+  <summary>FAQ (2 questions)</summary>
+  <p><strong>Is it not bad database design to store one fact twice?</strong> Inside one module it usually is: there the tables stay normalised, and a join is fine. Across two modules, the second place is the price of their independence. The page of microservices.io names the same problem for services: "Some queries must join data that is owned by multiple services."</p>
+  <p><strong>Do the later levels keep this rule?</strong> Yes. From level 5 the modules are services, and each service owns its tables.</p>
+</details>
+
+<h2>Check yourself</h2>
+<div id="quiz"></div>
+<p>Primary source: <a href="https://microservices.io/patterns/data/database-per-service.html">microservices.io, Database per service</a>. Read its three options. The first, "Private-tables-per-service", is this part's rule.</p>
+
+<hr>
+<footer class="lesson-footer">
+  <p>Previous: <a href="06-a-modular-monolith.html">A modular monolith, with a public API and a test for the borders</a>. Next: <a href="08-events-inside-the-app.html">Events inside the app, say what happened and do not call</a>. <a href="index.html">All parts of level 4</a>.</p>
+</footer>
+</main>
+<script src="../assets/quiz.js"></script>
+<script>
+renderQuiz('quiz', [
+  {
+    q: 'A module only wants to read a table that another module owns, never to write to it. Under "one owner per table", may its SQL name that table?',
+    options: [
+      'Yes: the rule only forbids writes to it',
+      'Yes, when the read is inside a transaction',
+      'No: a renamed column breaks a read too',
+    ],
+    correct: 2,
+    explain: 'Only the owner\'s code names the table, for reads too. A read from another module breaks just as a write does when the owner changes its columns. A transaction does not change who may name the table.',
+  },
+  {
+    q: 'A module needs a fact from a table that another module owns. What are its two options?',
+    options: [
+      'Read the replica, or read the owner\'s cache',
+      'Ask the owner, or store its own copy',
+      'Join the table, or add a foreign key',
+    ],
+    correct: 1,
+    explain: 'Every other module asks the owner through its API, or stores what it needs itself. A join and a foreign key both tie the module to the owner\'s table. The replica and the cache belong to the owner as well.',
+  },
+  {
+    q: 'Two modules drop the foreign key between their tables. What does the app give up?',
+    options: [
+      'The database accepts a row that points nowhere',
+      'The owner can no longer rename its columns',
+      'The modules can no longer share a transaction',
+    ],
+    correct: 0,
+    explain: 'A foreign key makes the database refuse a row that points to a row that is not there. Without the key, the code must refuse such a row itself. A transaction can still cover both modules.',
+  },
+  {
+    q: 'And what does the app gain when that foreign key is gone?',
+    options: [
+      'Reads of the two tables get faster',
+      'The database checks more rules by itself',
+      'The owner can change its table alone',
+    ],
+    correct: 2,
+    explain: 'While the key is there, the database ties the two tables together, so the owner cannot rebuild or move its table without the other module. Without the key it can.',
+  },
+  {
+    q: 'A use case of one module runs in one transaction. Inside it, the use case calls another module, which writes to its own table. Does that break "one owner per table"?',
+    options: [
+      'Yes: one transaction may touch only one module',
+      'No: the owner\'s own code runs the SQL',
+      'Yes: the caller then writes to that table',
+    ],
+    correct: 1,
+    explain: 'The rule is about whose code names a table in SQL, not about transactions. The owner\'s code changes its table, the caller\'s code changes its own, and one transaction of the one database covers both. What may not cross a border is a single SQL statement.',
+  },
+  {
+    q: 'What is denormalisation?',
+    options: [
+      'Storing one fact in two places, on purpose',
+      'Removing a foreign key between two modules\' tables',
+      'Splitting one table into two, by its columns',
+    ],
+    correct: 0,
+    explain: 'In normalised tables, each fact is stored once, and other rows point to it. Denormalisation stores the fact a second time on purpose: the team chooses the second place, and knows what it costs.',
+  },
+  {
+    q: 'A web shop stores a product\'s name in each order line. The catalogue then renames the product. What does an old order line show?',
+    options: [
+      'The new name, through the product\'s id',
+      'An error, because the names now differ',
+      'The old name, until somebody updates it',
+    ],
+    correct: 2,
+    explain: 'The order line holds its own copy of the name, and nothing in the database notices that the two places now differ. That is the cost of a fact stored twice.',
+  },
+  {
+    q: 'For every fact that a team stores twice, which question must it answer?',
+    options: [
+      'May the second place hold an old value?',
+      'Which of the two places is read faster?',
+      'Can the two places share one primary key?',
+    ],
+    correct: 0,
+    explain: 'If the old value is the right one, the fact is written once and never again. If the second place must show today\'s value, the owner must tell the other module about every change, and the other module must update its copies.',
+  },
+  {
+    q: 'A page must always show a product\'s name of today, and it reads the name from a copy in its own module\'s table. What does that take?',
+    options: [
+      'A foreign key between the copy and original',
+      'The owner announces renames; the copy is updated',
+      'Nothing: a copy follows its original by itself',
+    ],
+    correct: 1,
+    explain: 'Nothing in the database keeps two copies of a fact the same. The owner must tell the other module about every change, for example with an event, and that module must update its copies. For a short time the two places still differ. A foreign key only checks that a row exists: it copies nothing.',
+  },
+  {
+    q: 'A page reads a product\'s name from a copy in its own module\'s table. The owner of the products rebuilds its tables. What happens to the page?',
+    options: [
+      'It breaks, because the copy now points nowhere',
+      'It shows the new names at once, automatically',
+      'It keeps working: it reads its own table',
+    ],
+    correct: 2,
+    explain: 'That is what the copy gains: the page names only its own module\'s table, so the owner can rename or rebuild its tables without breaking it. The copy holds the name itself, not a pointer. And nothing updates it by itself.',
+  },
+  {
+    q: 'Before this level, Ticket Drop\'s "My tickets" showed each concert\'s name of today. Say the name is now stored with the order, at the sale. What happens after a concert is renamed?',
+    options: [
+      'It shows the old name: behaviour changed',
+      'It fails, as the names now differ',
+      'It shows the new name, as before',
+    ],
+    correct: 0,
+    explain: 'The order keeps the name of the moment of the sale, and nothing updates it. Before this level, the join showed the new name. So this way changes what the page shows after a rename, and that is a cost to weigh: the NexEd page asks that "Behaviour stays the same".',
+  },
+  {
+    q: 'A page gets a name by calling the owner module at every read. Later, the owner becomes a service of its own. What is the risk?',
+    options: [
+      'The page shows the name of the sale',
+      'The name is then stored in two places',
+      'The page fails when that service is down',
+    ],
+    correct: 2,
+    explain: 'A call at every read always shows today\'s name, and it stores nothing twice. But each read depends on the owner. When the owner is a service of its own and that service is down, the call fails, and so the page probably fails.',
+  },
+  {
+    q: 'What does a join on another module\'s tables cost?',
+    options: [
+      'One more call into the owner per read',
+      'The query breaks when the owner changes them',
+      'The name is stored in two different places',
+    ],
+    correct: 1,
+    explain: 'The join shows today\'s value with one statement. But it depends on the columns of a table that another module owns. When the owner renames a column, the query breaks, in code that nobody touched.',
+  },
+  {
+    q: 'A module stored a fact from another module, for showing. Now it must decide something on that fact. What should it do?',
+    options: [
+      'Decide on its own stored value',
+      'Ask the owner for today\'s value',
+      'Join the owner\'s table this once',
+    ],
+    correct: 1,
+    explain: 'A fact that a module stored itself can be old. It is for showing. For a decision, the module asks the owner, who alone changes the fact.',
+  },
+  {
+    q: 'A table allows one order per seat, with a unique constraint on one of its own columns. Does "one owner per table" change that?',
+    options: [
+      'No: it needs no table of another module',
+      'Yes: the code must now check it alone',
+      'Yes: such constraints may not exist across modules',
+    ],
+    correct: 0,
+    explain: 'The constraint looks at one table only, so it crosses no border and stays. Postgres checks it on every write, whichever code sends the write. Only a foreign key to another module\'s table crosses a border.',
+  },
+  {
+    q: 'A build runs a search over the source files, for SQL that names a table outside its owner\'s package. What does the search miss?',
+    options: [
+      'A table name in an UPDATE statement',
+      'A table name in a JOIN clause',
+      'A table name built at run time',
+    ],
+    correct: 2,
+    explain: 'The search finds SQL that is written out as text in the source files. A table name that the code puts together while it runs is not in any file, so the search cannot find it.',
+  },
+  {
+    q: 'The owner of a table clears its cache before the caller\'s transaction commits. What can go wrong?',
+    options: [
+      'The commit fails on the empty cache',
+      'A reader puts the old value back',
+      'The replica never hears of the change',
+    ],
+    correct: 1,
+    explain: 'Between the clearing and the commit, another reader still gets the old value from the database, and the cache keeps it. So an owner that clears its cache on a change does so only after the commit.',
+  },
+  {
+    q: 'The NexEd page wants the cache and the replica "inside the module that owns the data". What does a caller of that module then know about them?',
+    options: [
+      'Whether to read the replica or primary',
+      'Which cache to clear after each write',
+      'Nothing: it asks, and the owner decides',
+    ],
+    correct: 2,
+    explain: 'The owner alone decides where its data comes from, and it keeps its own cache right. The caller only asks for a result. So the owner can change its cache or drop it, and the caller\'s code stays as it is.',
+  },
+  {
+    q: 'Is it bad database design to store one fact twice?',
+    options: [
+      'Across modules mostly yes; inside one module a price',
+      'Inside one module mostly yes; across modules a price',
+      'Yes in both cases: a join is always better',
+    ],
+    correct: 1,
+    explain: 'Inside one module, a join is allowed and always shows today\'s value, so the tables usually stay normalised. Across two modules, the second place is the price of their independence.',
+  },
+]);
+</script>
+</body>
+</html>
