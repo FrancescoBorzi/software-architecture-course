@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Why Is It Slow?, level 2</title>
+<link rel="stylesheet" href="../assets/style.css">
+<link rel="stylesheet" href="../assets/diagrams.css">
+</head>
+<body>
+<main>
+<header class="lesson-header">
+  <p class="kicker">Level 2 &middot; 10 parts &middot; about 182 minutes</p>
+  <h1>Why Is It Slow?</h1>
+</header>
+<div class="callout">
+  <span class="label">In short</span>
+  <ul>
+    <li><strong>The problem:</strong> when many visitors come at once, Ticket Drop gets slow. Nobody knows where the time is lost, because the app shows no numbers about its own work. So every fix would be a guess.</li>
+    <li><p><strong>The ideas:</strong> the three instances and the gateway count their own work. They count how many requests came in and how long each one took. They also measure what they use, such as processor time. One tool, Prometheus, fetches those counts and stores them. Another tool, Grafana, draws them as graphs.</p>
+      <p>Then a load test sends more and more visitors, until the shop gets slow. The graphs show which part of the shop is full: it uses all that it has, such as all of its processor time, while the other parts still have room. No graph looks inside the database. So if the graphs show that requests wait for the database, the SQL command <code>EXPLAIN ANALYZE</code>, written in front of a query, shows how the database runs that query.</p></li>
+    <li><strong>The rule:</strong> write your guess down before you measure. Then change one thing, and run exactly the same load again. A number from one laptop is true for that laptop only. So trust its rough size, not its exact digits.</li>
+  </ul>
+</div>
+
+
+
+<h2 id="contents">The ten parts</h2>
+<p>Each part can be read on its own, in its own sitting. Each part ends with a short quiz. Answer it from memory. Each question locks after your first click.</p>
+<p>Parts 1 to 3 say what to measure. Parts 4 to 7 collect the numbers and draw them. Parts 8 to 10 use the numbers to find where the shop is slow, fix that and prove the fix.</p>
+<p>The last column of the table names the steps of the level's NexEd page that a part prepares. Below the table, the same is listed for each step. The change that step 5 asks for is your choice: part 10 sets a bigger pool, a cache, more instances and a faster query side by side, each with its price.</p>
+<p>The pages explain the ideas on Ticket Drop. Where an example would give away what a step asks you to find or to choose, it comes from another shop: a web shop that sells books. What Ticket Drop's own graphs and its database show is for you to find.</p>
+<div class="parts">
+<table>
+  <tr><th></th><th>Part</th><th>Minutes</th><th>You need it for</th></tr>
+  <tr><td>1</td><td><a href="01-metrics.html">Metrics, an app that counts its own work</a></td><td>12</td><td>Step 1</td></tr>
+  <tr><td>2</td><td><a href="02-the-four-golden-signals.html">The four golden signals, what to look at first</a></td><td>10</td><td>Steps 1 and 2</td></tr>
+  <tr><td>3</td><td><a href="03-percentiles-and-buckets.html">Percentiles and buckets, latency without the average</a></td><td>21</td><td>Steps 1 and 2</td></tr>
+  <tr><td>4</td><td><a href="04-prometheus-and-grafana.html">Prometheus and Grafana, fetch, store and draw</a></td><td>19</td><td>Step 1</td></tr>
+  <tr><td>5</td><td><a href="05-a-metric-line-and-promql.html">A metric line and PromQL, asking Prometheus a question</a></td><td>14</td><td>Step 2</td></tr>
+  <tr><td>6</td><td><a href="06-saturation.html">Saturation, the connection pool, CPU and memory</a></td><td>15</td><td>Steps 2 and 3</td></tr>
+  <tr><td>7</td><td><a href="07-a-dashboard-from-files.html">A dashboard from files, with a line for "too slow"</a></td><td>22</td><td>Step 2</td></tr>
+  <tr><td>8</td><td><a href="08-finding-the-bottleneck.html">Finding the bottleneck, with a guess, a load in steps and the part that is full</a></td><td>24</td><td>Step 3</td></tr>
+  <tr><td>9</td><td><a href="09-an-index.html">An index, how a database finds rows</a></td><td>22</td><td>Steps 3 and 5</td></tr>
+  <tr><td>10</td><td><a href="10-proving-a-fix.html">Proving a fix, with one change and the same load</a></td><td>23</td><td>Steps 4 and 5</td></tr>
+</table>
+<ul>
+  <li>Step 1: <a href="01-metrics.html">Metrics, an app that counts its own work</a>; <a href="02-the-four-golden-signals.html">The four golden signals, what to look at first</a>; <a href="03-percentiles-and-buckets.html">Percentiles and buckets, latency without the average</a>; <a href="04-prometheus-and-grafana.html">Prometheus and Grafana, fetch, store and draw</a></li>
+  <li>Step 2: <a href="02-the-four-golden-signals.html">The four golden signals, what to look at first</a>; <a href="03-percentiles-and-buckets.html">Percentiles and buckets, latency without the average</a>; <a href="05-a-metric-line-and-promql.html">A metric line and PromQL, asking Prometheus a question</a>; <a href="06-saturation.html">Saturation, the connection pool, CPU and memory</a>; <a href="07-a-dashboard-from-files.html">A dashboard from files, with a line for "too slow"</a></li>
+  <li>Step 3: <a href="06-saturation.html">Saturation, the connection pool, CPU and memory</a>; <a href="08-finding-the-bottleneck.html">Finding the bottleneck, with a guess, a load in steps and the part that is full</a>; <a href="09-an-index.html">An index, how a database finds rows</a></li>
+  <li>Step 4: <a href="10-proving-a-fix.html">Proving a fix, with one change and the same load</a></li>
+  <li>Step 5: <a href="09-an-index.html">An index, how a database finds rows</a>; <a href="10-proving-a-fix.html">Proving a fix, with one change and the same load</a></li>
+</ul>
+</div>
+
+
+<figure class="diagram">
+<svg viewBox="0 0 640 282" role="img" aria-labelledby="d0-title">
+  <title id="d0-title">What runs in this level. A load test calls the gateway, which passes requests to three instances of the app, which ask Postgres. Prometheus fetches numbers from the gateway and the instances on a timer, and Grafana asks Prometheus. No arrow reaches Postgres. The load test, the gateway, the instances and Postgres were there before this level. New in this level: a metrics URL on the gateway and the instances, Prometheus with its list of addresses, and Grafana with its dashboard files.</title>
+  <defs>
+    <marker id="d0-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" class="dg-arrow" />
+    </marker>
+  </defs>
+
+  <rect x="10" y="40" width="86" height="66" rx="4" class="dg-box" />
+  <text x="53" y="69" text-anchor="middle" class="dg-label">Load test</text>
+  <text x="53" y="86" text-anchor="middle" class="dg-muted">many visitors</text>
+  <path d="M 96 73 L 124 73" class="dg-line" marker-end="url(#d0-arrow)" />
+
+  <rect x="126" y="40" width="120" height="66" rx="4" class="dg-box" />
+  <text x="186" y="69" text-anchor="middle" class="dg-label">Gateway</text>
+  <text x="186" y="88" text-anchor="middle" class="dg-good">+ metrics URL</text>
+  <path d="M 246 73 L 274 73" class="dg-line" marker-end="url(#d0-arrow)" />
+
+  <rect x="276" y="40" width="158" height="66" rx="4" class="dg-box" />
+  <text x="355" y="62" text-anchor="middle" class="dg-label">3 instances</text>
+  <text x="355" y="79" text-anchor="middle" class="dg-muted">of the app</text>
+  <text x="355" y="97" text-anchor="middle" class="dg-good">+ metrics URL</text>
+  <path d="M 434 73 L 466 73" class="dg-line" marker-end="url(#d0-arrow)" />
+
+  <rect x="468" y="40" width="162" height="66" rx="10" class="dg-box" />
+  <text x="549" y="62" text-anchor="middle" class="dg-label">Postgres</text>
+  <text x="549" y="79" text-anchor="middle" class="dg-muted">one database</text>
+  <text x="549" y="124" text-anchor="middle" class="dg-muted">no graph looks in here</text>
+
+  <path d="M 190 168 L 186 110" class="dg-line dg-dashed" marker-end="url(#d0-arrow)" />
+  <path d="M 262 168 L 340 110" class="dg-line dg-dashed" marker-end="url(#d0-arrow)" />
+
+  <rect x="120" y="170" width="200" height="66" rx="4" class="dg-core" />
+  <text x="220" y="192" text-anchor="middle" class="dg-good">+ Prometheus</text>
+  <text x="220" y="209" text-anchor="middle" class="dg-muted">fetches on a timer</text>
+  <text x="220" y="227" text-anchor="middle" class="dg-muted">from a list of addresses</text>
+
+  <path d="M 408 203 L 322 203" class="dg-line" marker-end="url(#d0-arrow)" />
+  <text x="365" y="196" text-anchor="middle" class="dg-muted">asks</text>
+
+  <rect x="410" y="170" width="190" height="66" rx="4" class="dg-core" />
+  <text x="505" y="192" text-anchor="middle" class="dg-good">+ Grafana</text>
+  <text x="505" y="209" text-anchor="middle" class="dg-muted">draws the graphs</text>
+  <text x="505" y="227" text-anchor="middle" class="dg-muted">from dashboard files</text>
+
+  <rect x="10" y="258" width="16" height="12" rx="2" class="dg-box" />
+  <text x="32" y="268" class="dg-muted">there before this level</text>
+  <rect x="190" y="258" width="16" height="12" rx="2" class="dg-core" />
+  <text x="212" y="268" class="dg-good">+ new in this level</text>
+</svg>
+<figcaption>This picture shows what runs in this level: the shop, and what this level adds to measure it. A request of the load test passes the gateway, one of the three instances and Postgres. The gateway and each instance get a metrics URL: the address where Prometheus fetches their counts, on a timer. Grafana asks Prometheus for these numbers and draws them. No arrow from Prometheus reaches Postgres, so no graph looks in there.</figcaption>
+</figure>
+
+<hr>
+<footer class="lesson-footer">
+  <p>Before: <a href="../01-two-of-everything/index.html">level 1, Two of Everything</a>. Next: <a href="../03-cheap-wins-first/index.html">level 3, Cheap Wins First</a>. <a href="../index.html">All levels</a>.</p>
+</footer>
+</main>
+</body>
+</html>

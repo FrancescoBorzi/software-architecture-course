@@ -1,0 +1,220 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HTTP caching, who may keep a response: Cheap Wins First, level 3</title>
+<link rel="stylesheet" href="../assets/style.css">
+<link rel="stylesheet" href="../assets/diagrams.css">
+</head>
+<body>
+<main>
+<header class="lesson-header">
+  <p class="kicker">Level 3, Cheap Wins First &middot; part 5 of 12 &middot; about 14 minutes</p>
+  <h1>HTTP caching, who may keep a response</h1>
+</header>
+<p class="steps" data-steps="3">You need this for: step 3 of level 3.</p>
+
+<h2>The problem: every request makes the whole trip</h2>
+<p>Anna opens the shop. Her browser asks for the event list, the gateway passes the request to an instance, and the instance answers. Say the app has a cache of its own (<a href="01-a-cache-in-the-app.html">Part 1</a>), and that cache already holds the result. Then the instance answers from the cache, and the database is spared.</p>
+<p>But the request still travels all the way from Anna's browser to an instance. The same request from every other visitor travels that way too.</p>
+<p>Anna's browser and the gateway are on the way, and both could keep the response and hand it out again. But they cannot know which responses are safe to keep. The event list is the same for everybody. "My tickets" is Anna's alone. Only the app knows that.</p>
+
+<h2>The idea: the response itself says who may keep it</h2>
+<p>So the app can tell the browser and the gateway which responses are safe to keep. To do that, it puts the HTTP header <code>Cache-Control</code> on every response that a cache could keep. The header says who may keep this response, and for how long.</p>
+<figure class="diagram">
+<svg viewBox="0 0 640 176" role="img" aria-labelledby="d1-title">
+  <title id="d1-title">A request passes the browser's own cache, the gateway's cache, an instance and then Postgres. The browser's cache is private: it serves one person. The gateway's cache is shared: it serves everybody. The instance can set the Cache-Control header on its response, and the browser and the gateway read it.</title>
+  <defs>
+    <marker id="d1-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" class="dg-arrow" />
+    </marker>
+  </defs>
+  <rect x="10" y="40" width="140" height="70" rx="4" class="dg-box" />
+  <text x="80" y="66" text-anchor="middle" class="dg-label">Browser</text>
+  <text x="80" y="84" text-anchor="middle" class="dg-text">its own cache</text>
+  <text x="80" y="101" text-anchor="middle" class="dg-muted">private: one person</text>
+  <path d="M 150 75 L 178 75" class="dg-line" marker-end="url(#d1-arrow)" />
+
+  <rect x="180" y="40" width="140" height="70" rx="4" class="dg-box" />
+  <text x="250" y="66" text-anchor="middle" class="dg-label">Gateway</text>
+  <text x="250" y="84" text-anchor="middle" class="dg-text">a cache (Part 6)</text>
+  <text x="250" y="101" text-anchor="middle" class="dg-muted">shared: everybody</text>
+  <path d="M 320 75 L 348 75" class="dg-line" marker-end="url(#d1-arrow)" />
+
+  <rect x="350" y="40" width="140" height="70" rx="4" class="dg-core" />
+  <text x="420" y="66" text-anchor="middle" class="dg-label">Instance</text>
+  <text x="420" y="84" text-anchor="middle" class="dg-text">makes the response</text>
+  <text x="420" y="101" text-anchor="middle" class="dg-accent">sets the header</text>
+  <path d="M 490 75 L 518 75" class="dg-line" marker-end="url(#d1-arrow)" />
+
+  <rect x="520" y="40" width="110" height="70" rx="10" class="dg-box" />
+  <text x="575" y="80" text-anchor="middle" class="dg-label">Postgres</text>
+
+  <path d="M 80 136 L 80 114" class="dg-line dg-dashed" marker-end="url(#d1-arrow)" />
+  <path d="M 250 136 L 250 114" class="dg-line dg-dashed" marker-end="url(#d1-arrow)" />
+  <line x1="80" y1="136" x2="250" y2="136" class="dg-line dg-dashed" />
+  <text x="165" y="156" text-anchor="middle" class="dg-muted">browser and gateway read the header Cache-Control</text>
+</svg>
+<figcaption>The instance can set the header <code>Cache-Control</code> on its response. On the way back, the header tells the gateway and the browser who may keep the response, and for how long.</figcaption>
+</figure>
+
+<h2>How it works: two kinds of cache, one header</h2>
+<ul>
+  <li>A <strong>private cache</strong> serves one person. Every browser has one built in: its HTTP cache.</li>
+  <li>A <strong>shared cache</strong> stands between the browsers and the app. One response kept there may go to many people. The gateway can be one (<a href="06-a-shared-cache-in-front.html">Part 6</a>).</li>
+</ul>
+<p>The word "shared" has two meanings in this level. In <a href="03-where-the-cache-lives.html">Part 3</a>, a shared cache is one cache that all instances use, such as Redis. Here, a shared cache is a cache whose kept responses are shared between visitors.</p>
+<p>Take a web shop, as another example. Its product pages are the same for every visitor. Its page "My orders" is one customer's own. The table shows four values that the shop's app can put in the header, and what each value allows. The 60 is an example:</p>
+<div class="table-scroll">
+<table>
+  <tr><th>The header's value</th><th>Who may keep the response</th><th>Who may reuse it without asking the app</th></tr>
+  <tr><td><code>max-age=60</code></td><td>The browser, and a shared cache</td><td>Both, for 60 seconds</td></tr>
+  <tr><td><code>max-age=0, s-maxage=60</code></td><td>The browser, and a shared cache</td><td>Only a shared cache, for 60 seconds. For the browser, the response is stale at once: it must ask again before each reuse</td></tr>
+  <tr><td><code>private, max-age=60</code></td><td>Only the visitor's own browser</td><td>That browser, for 60 seconds</td></tr>
+  <tr><td><code>no-store</code></td><td>No cache at all</td><td>Nobody</td></tr>
+</table>
+</div>
+<ul>
+  <li><code>max-age=60</code>: the response is fresh for 60 seconds after it was made. A cache that holds it may hand it out for that long.</li>
+  <li><code>s-maxage</code>: works like <code>max-age</code>, but only shared caches read it. For them, it takes the place of <code>max-age</code> (<a href="https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Cache-Control">MDN, Cache-Control</a>). So a shared cache can reuse a response for a different time than the browsers do.</li>
+  <li><code>private</code>: only a private cache may keep the response. So the visitor's own browser may, and the gateway may not.</li>
+  <li><code>no-store</code>: no cache keeps the response at all, the browser's included.</li>
+</ul>
+<p>One more value, <code>public</code>, says outright that a shared cache may keep the response. But a shared cache may keep a response with a <code>max-age</code> anyway. The same MDN page says when <code>public</code> is needed: only when the request carried an <code>Authorization</code> header. Ticket Drop's requests carry a session cookie, not an <code>Authorization</code> header.</p>
+<p>While a kept response is fresh, the cache hands it out and sends no request. That is the gain. It is also the risk: the app does not hear of those requests, and through the header alone, it cannot take a kept response back.</p>
+
+<h2>The choices</h2>
+<p>For each response of Ticket Drop, two questions pick the value.</p>
+<ul>
+  <li><p><strong>Is the response the same for everybody?</strong> The event list and the seat map are. Then a shared cache may keep them, and the choice is what the browsers do.</p>
+  <p>With a <code>max-age</code> above 0, Anna's own browser shows a seat map again without asking anybody, for that many seconds. That spares even the trip to the gateway. <a href="09-read-your-writes.html">Part 9</a> shows when it hurts: a buyer who just held a seat can still see it as free for those seconds.</p>
+  <p>With <code>max-age=0</code> and an <code>s-maxage</code>, only the shared caches reuse the response. Every load in a browser is then a request, at least to the gateway. But the gateway's cache of <a href="06-a-shared-cache-in-front.html">Part 6</a> rewrites the <code>max-age</code> on each response that it hands out, to the seconds that its own kept response has left. So behind that cache, the browsers probably get a <code>max-age</code> above 0 after all (Part 9, FAQ).</p></li>
+  <li><p><strong>Is the response one person's own?</strong> "My tickets" is, and so is the response that says who is logged in. Then no shared cache may keep it, and the choice is what the person's own browser does.</p>
+  <p>With <code>private</code>, the browser may keep it. If the response also has a <code>max-age</code>, Anna can see her own old data for that time: "My tickets" without the ticket that she just bought.</p>
+  <p>With <code>no-store</code>, nobody keeps it, and every view is a request.</p></li>
+</ul>
+
+<h2>The rule</h2>
+<p>A personal response is never kept in a place that serves everybody. Otherwise Bob gets Anna's tickets.</p>
+
+<h2>Traps</h2>
+<ul>
+  <li><p>If the app sends the header <code>Cache-Control</code> and the gateway has no cache yet, only the browsers keep responses. The header keeps no response by itself. It only tells a cache whether it may keep the response, and for how long.</p>
+  <p>Anna's browser has a cache, so it acts on the header. With <code>max-age=5</code>, for example, it shows Anna the seat map again for 5 seconds without a new request. The gateway has no cache yet. It passes every request on to an instance, and every response back, and keeps nothing. It keeps responses only once it gets a cache of its own (<a href="06-a-shared-cache-in-front.html">Part 6</a>).</p>
+  <p>So Bob's first request still reaches an instance. In a rush, so do the requests of thousands of other visitors.</p></li>
+  <li><p>If a personal response goes out with <code>public</code>, or with only a <code>max-age</code>, a shared cache may keep it. A shared cache tells its kept responses apart by their address, not by who asks: "essentially based on their URLs" (<a href="https://developer.mozilla.org/en-US/docs/Web/HTTP/Guides/Caching">MDN, HTTP caching</a>). A login cookie on the request does not change that. The same page says: "a cookie alone does not make the response private".</p>
+  <p>So the shared cache may then hand Anna's tickets to Bob, who asks for the same address. A personal response must say <code>private</code> or <code>no-store</code>.</p></li>
+</ul>
+
+<dl class="terms">
+  <dt><code>Cache-Control</code></dt>
+  <dd>The HTTP header on a response that says which caches may keep it (<code>public</code>, <code>private</code>, <code>no-store</code>) and for how many seconds it stays fresh (<code>max-age</code>).</dd>
+  <dt>Private cache, shared cache (HTTP)</dt>
+  <dd>Private: tied to one client, typically the browser's cache. Shared: between the server and many clients, such as a gateway or a CDN, so one kept response goes to many people.</dd>
+</dl>
+
+<details>
+  <summary>FAQ (2 questions)</summary>
+  <p><strong>What about <code>ETag</code> and <code>304</code>?</strong> An <code>ETag</code> is a version tag on a response. When the browser's kept response is no longer fresh, the browser sends the tag back with its next request and asks "still this version?". If so, the server answers <code>304 Not Modified</code> with no body (<a href="https://developer.mozilla.org/en-US/docs/Web/HTTP/Guides/Caching">MDN, HTTP caching</a>).</p>
+  <p>So the request is still sent. The only gain is that the body's bytes are not sent again.</p>
+  <p><strong>Is <code>no-cache</code> the same as <code>no-store</code>?</strong> No. <code>no-store</code> means: do not keep this response. <code>no-cache</code> means: you may keep it, but ask the server before each reuse (MDN: "no-cache does not mean "don't cache""). That asking is the <code>ETag</code> question above. So with <code>no-cache</code> on "My tickets", the tickets are still stored in a cache.</p>
+  <p>Why keep a response that must be checked anyway? Because the check is cheap: when nothing changed, the server sends <code>304</code> with no body, and the browser uses what it kept. The data is never stale, and it is not downloaded again.</p>
+</details>
+
+<h2>Check yourself</h2>
+<div id="quiz"></div>
+<p>Primary source: <a href="https://developer.mozilla.org/en-US/docs/Web/HTTP/Guides/Caching">MDN, HTTP caching</a>. Read "Types of caches" and "Fresh and stale based on age".</p>
+
+<hr>
+<footer class="lesson-footer">
+  <p>Previous: <a href="04-caching-in-spring.html">Caching in Spring, with @Cacheable and its proxy</a>. Next: <a href="06-a-shared-cache-in-front.html">A shared cache in front, the gateway and a CDN</a>. <a href="index.html">All parts of level 3</a>.</p>
+</footer>
+</main>
+<script src="../assets/quiz.js"></script>
+<script>
+renderQuiz('quiz', [
+{
+    q: 'A product page of a web shop arrives in a visitor\'s browser with "max-age=60". The visitor opens the same page again 10 seconds later. What does the browser do?',
+    options: [
+      'It asks the gateway, which answers from its cache',
+      'It shows its own kept page and asks nobody',
+      'It asks the server, which answers 304 Not Modified',
+    ],
+    correct: 1,
+    explain: 'The browser\'s cache reads the header, just as a shared cache does. While its kept response is fresh, here for 60 seconds, the browser shows it again and sends no request at all. So neither the gateway nor an instance hears of that second visit. A 304 is the response to a request, and here no request is sent.',
+  },
+  {
+    q: 'The customers of a web shop log in with a session cookie. To spare the database, a developer puts "max-age=60" on the response with one customer\'s orders, and nothing else. Which caches may keep that response?',
+    options: [
+      'Any cache on the way, shared ones included',
+      'Only that customer\'s browser: the data is personal',
+      'No cache: a header needs the word public',
+    ],
+    correct: 0,
+    explain: 'No cache can know that the data is personal: only the header tells it. A shared cache may keep a response with a max-age, and the word public is not needed for that. So a shared cache may keep the orders and hand them to the next customer who asks for the same address. A personal response must say private or no-store.',
+  },
+  {
+    q: 'A response goes out with "private, max-age=60". Who may keep it?',
+    options: [
+      'Nobody at all: not even the visitor\'s browser',
+      'The gateway, but only for that one visitor',
+      'Only the browser of the visitor who asked',
+    ],
+    correct: 2,
+    explain: 'private means that only a private cache may keep the response: the browser of the visitor who asked. A shared cache, such as a gateway\'s, may not. The word that keeps a response out of every cache, the browser\'s included, is no-store.',
+  },
+  {
+    q: 'An app sends "max-age=0, s-maxage=30" on a response. What do the caches on the way do with it?',
+    options: [
+      'Browsers reuse it 30 seconds; shared caches ask again',
+      'Shared caches reuse it 30 seconds; browsers ask again',
+      'No cache reuses it, because the two values clash',
+    ],
+    correct: 1,
+    explain: 'Only shared caches read s-maxage, and for them it takes the place of max-age. So a shared cache may hand the response out for 30 seconds. A browser reads max-age, which is 0: for the browser the response is stale at once, so it asks again before each reuse. The two values do not clash: they are meant for different caches.',
+  },
+  {
+    q: 'An app starts to send "max-age=5" on its event list. Its gateway has no cache. Who keeps the response?',
+    options: [
+      'Only the browsers: each one for its own visitor',
+      'The gateway too: the header gives it a cache',
+      'Nobody at all: a header alone changes nothing anywhere',
+    ],
+    correct: 0,
+    explain: 'The header keeps no response by itself. It only tells a cache what it may do. Every browser has a cache, so every browser acts on the header, for its own visitor. A gateway without a cache passes each request on. So the first request of every other visitor still reaches an instance.',
+  },
+  {
+    q: 'A web shop wants no cache at all to keep the response with a customer\'s orders: no shared cache, and not the customer\'s own browser either. Which value says that?',
+    options: [
+      'private',
+      'no-cache',
+      'no-store',
+    ],
+    correct: 2,
+    explain: 'no-store means that no cache keeps the response. private still lets the customer\'s own browser keep it. And no-cache lets every cache keep it: it only makes the cache ask the server before each reuse.',
+  },
+  {
+    q: 'A visitor\'s browser keeps a response that came with "max-age=300". One minute later, the data behind it changes in the app. What can the app do about the response that the browser kept?',
+    options: [
+      'Send the new response, which replaces the old',
+      'Nothing: the browser shows it until it expires',
+      'Wait: the browser asks before each reuse anyway',
+    ],
+    correct: 1,
+    explain: 'While its kept response is fresh, the browser shows it and sends no request. So the app does not hear of those views, and through the header it cannot take the kept response back. That is the risk of a long max-age: here the visitor can see old data for 4 more minutes.',
+  },
+  {
+    q: 'An app sends "private, max-age=60" on a customer\'s list of orders. She looks at the list, places an order, and opens the list again 10 seconds later. What can she see?',
+    options: [
+      'The new list: private responses are never kept',
+      'Another customer\'s list, kept by a shared cache',
+      'The old list, from her own browser\'s cache',
+    ],
+    correct: 2,
+    explain: 'private keeps the response out of shared caches, so no other customer gets it. But her own browser may keep it, and with max-age=60 it shows the kept list again for 60 seconds without asking. So she can see her own old data: the list without the order that she just placed. That is the price of private with a max-age.',
+  },
+]);
+</script>
+</body>
+</html>

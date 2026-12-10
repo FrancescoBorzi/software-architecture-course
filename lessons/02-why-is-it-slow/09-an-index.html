@@ -1,0 +1,347 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>An index, how a database finds rows: Why Is It Slow?, level 2</title>
+<link rel="stylesheet" href="../assets/style.css">
+<link rel="stylesheet" href="../assets/diagrams.css">
+</head>
+<body>
+<main>
+<header class="lesson-header">
+  <p class="kicker">Level 2, Why Is It Slow? &middot; part 9 of 10 &middot; about 22 minutes</p>
+  <h1>An index, how a database finds rows</h1>
+</header>
+<p class="steps" data-steps="3 5">You need this for: steps 3 and 5 of level 2.</p>
+
+
+<h2>The problem: the pool is full, and a bigger pool looks like the fix</h2>
+<p>Take a web shop that sells books. Say its graphs show this under load: each instance has all 10 of its database connections in use, and requests wait for a free one (<a href="08-finding-the-bottleneck.html">Part 8</a>). The first idea is obvious: give each instance 20 connections.</p>
+<p>But a connection pool is full for one of two reasons (<a href="06-saturation.html">Part 6</a>). Either the pool has too few connections, or each request keeps its connection too long. So first ask: what does a request do in the database, all the time that it keeps its connection?</p>
+<p>This part answers that question for the web shop, not for Ticket Drop. The web shop's tables, its numbers and its fix are made up. The way to ask the database is the same for every shop. What Ticket Drop's database answers is for you to find.</p>
+
+<h2>How a database finds rows: it reads them all, or it looks them up</h2>
+<p>In the web shop, the page of a book shows the reviews of that book. So the web shop asks its database: "which reviews belong to book 1?". Postgres does not know where in the table those rows are. It has two ways to find them. Other databases have the same two ways.</p>
+<ul>
+  <li><strong>It reads every row.</strong> Postgres goes through all rows of the table and checks each row's book. This is a <strong>sequential scan</strong>. MySQL's manual calls it a "full table scan" (<a href="https://dev.mysql.com/doc/refman/8.4/en/table-scan-avoidance.html">MySQL manual</a>). It gets slower as the table grows: twice the rows, twice the work.</li>
+  <li><p><strong>It looks the rows up in an index.</strong> An <strong>index</strong> is a sorted list next to the table, made for one column, such as the review's book. For each book, the index says where that book's rows are in the table.</p>
+  <p>It works like the index at the back of a printed book: you look up a word and get its page numbers. Because the list is sorted, Postgres finds book 1 in it in a few steps. Then it reads only the rows of book 1.</p></li>
+</ul>
+<figure class="diagram">
+<svg viewBox="0 0 640 210" role="img" aria-labelledby="d14-title">
+  <title id="d14-title">A made-up table of 6 reviews, of books 1, 3, 1, 2, 3 and 1. Without an index, Postgres checks all 6 rows to find the 3 reviews of book 1. With an index on the book, it looks up book 1 in a sorted list and reads only the 3 rows that the entry points to.</title>
+  <defs>
+    <marker id="d14-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" class="dg-arrow" />
+    </marker>
+    <marker id="d14-arrow-bad" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" class="dg-arrow-bad" />
+    </marker>
+  </defs>
+  <text x="150" y="20" text-anchor="middle" class="dg-label">Without an index</text>
+  <rect x="75" y="34" width="150" height="20" rx="2" class="dg-core" />
+  <text x="150" y="48" text-anchor="middle" class="dg-text">review of book 1</text>
+  <rect x="75" y="58" width="150" height="20" rx="2" class="dg-box" />
+  <text x="150" y="72" text-anchor="middle" class="dg-text">review of book 3</text>
+  <rect x="75" y="82" width="150" height="20" rx="2" class="dg-core" />
+  <text x="150" y="96" text-anchor="middle" class="dg-text">review of book 1</text>
+  <rect x="75" y="106" width="150" height="20" rx="2" class="dg-box" />
+  <text x="150" y="120" text-anchor="middle" class="dg-text">review of book 2</text>
+  <rect x="75" y="130" width="150" height="20" rx="2" class="dg-box" />
+  <text x="150" y="144" text-anchor="middle" class="dg-text">review of book 3</text>
+  <rect x="75" y="154" width="150" height="20" rx="2" class="dg-core" />
+  <text x="150" y="168" text-anchor="middle" class="dg-text">review of book 1</text>
+  <path d="M 55 36 L 55 172" class="dg-line-bad" marker-end="url(#d14-arrow-bad)" />
+  <text x="150" y="198" text-anchor="middle" class="dg-bad">checks all 6 rows</text>
+
+  <text x="470" y="20" text-anchor="middle" class="dg-label">With an index on the book</text>
+  <text x="385" y="58" text-anchor="middle" class="dg-muted">the index, sorted</text>
+  <rect x="330" y="66" width="110" height="20" rx="2" class="dg-core" />
+  <text x="385" y="80" text-anchor="middle" class="dg-text">book 1</text>
+  <rect x="330" y="90" width="110" height="20" rx="2" class="dg-box" />
+  <text x="385" y="104" text-anchor="middle" class="dg-text">book 2</text>
+  <rect x="330" y="114" width="110" height="20" rx="2" class="dg-box" />
+  <text x="385" y="128" text-anchor="middle" class="dg-text">book 3</text>
+  <path d="M 440 72 L 493 46" class="dg-line" marker-end="url(#d14-arrow)" />
+  <path d="M 440 76 L 493 91" class="dg-line" marker-end="url(#d14-arrow)" />
+  <path d="M 440 80 L 493 161" class="dg-line" marker-end="url(#d14-arrow)" />
+  <rect x="495" y="34" width="125" height="20" rx="2" class="dg-core" />
+  <text x="557" y="48" text-anchor="middle" class="dg-text">review of book 1</text>
+  <rect x="495" y="58" width="125" height="20" rx="2" class="dg-box" />
+  <text x="557" y="72" text-anchor="middle" class="dg-text">review of book 3</text>
+  <rect x="495" y="82" width="125" height="20" rx="2" class="dg-core" />
+  <text x="557" y="96" text-anchor="middle" class="dg-text">review of book 1</text>
+  <rect x="495" y="106" width="125" height="20" rx="2" class="dg-box" />
+  <text x="557" y="120" text-anchor="middle" class="dg-text">review of book 2</text>
+  <rect x="495" y="130" width="125" height="20" rx="2" class="dg-box" />
+  <text x="557" y="144" text-anchor="middle" class="dg-text">review of book 3</text>
+  <rect x="495" y="154" width="125" height="20" rx="2" class="dg-core" />
+  <text x="557" y="168" text-anchor="middle" class="dg-text">review of book 1</text>
+  <text x="470" y="198" text-anchor="middle" class="dg-good">reads only 3 rows</text>
+</svg>
+<figcaption>This is a made-up table of 6 reviews. Without an index, Postgres checks all 6 rows to find the 3 reviews of book 1. With an index, it looks up book 1 and reads only those 3 rows.</figcaption>
+</figure>
+<p>Postgres's usual kind of index is called a B-tree. It stores the sorted list as a tree, so a lookup "might only have to walk a few levels deep into a search tree" (<a href="https://www.postgresql.org/docs/current/indexes-intro.html">PostgreSQL, Indexes</a>).</p>
+
+<h2>The web shop's table of reviews: 100,000 rows, and no index on the book</h2>
+<p>The web shop's schema file, the SQL file that defines its tables, creates the table like this:</p>
+<pre><code>CREATE TABLE reviews (
+  id        serial <mark>PRIMARY KEY</mark>,
+  book_id   int NOT NULL <mark>REFERENCES books (id)</mark>,
+  <span class="cm">-- ...</span>
+);</code></pre>
+<ul>
+  <li><code>id … PRIMARY KEY</code>: the review's own number. With <code>serial</code>, Postgres counts that number up by itself (<a href="https://www.postgresql.org/docs/current/datatype-numeric.html">PostgreSQL, Numeric Types</a>). And Postgres makes an index for a primary key by itself (<a href="https://www.postgresql.org/docs/current/indexes-unique.html">PostgreSQL, Unique Indexes</a>).</li>
+  <li><p><code>book_id … REFERENCES books (id)</code>: the number of the review's book. <code>REFERENCES</code> makes the column a <strong>foreign key</strong>: Postgres checks that this book exists.</p>
+  <p>But Postgres makes no index for a foreign key. Its docs: "the declaration of a foreign key constraint does not automatically create an index on the referencing columns" (<a href="https://www.postgresql.org/docs/current/ddl-constraints.html#DDL-CONSTRAINTS-FK">PostgreSQL, Foreign Keys</a>). Somebody has to ask for one.</p></li>
+</ul>
+<p>In this schema file, nobody asked for an index on <code>book_id</code>. So for the reviews of one book, Postgres reads every row of <code>reviews</code>.</p>
+<p>And say the table is big.</p>
+<figure class="diagram">
+<svg viewBox="0 0 640 110" role="img" aria-labelledby="d15-title">
+  <title id="d15-title">A made-up example: the table reviews has 100,000 rows. A thin part on the left is the 300 reviews of book 7. The rest is 99,700 reviews of other books.</title>
+  <text x="20" y="24" class="dg-accent">300 reviews of book 7</text>
+  <rect x="20" y="34" width="600" height="34" rx="2" class="dg-box" />
+  <rect x="20" y="34" width="2" height="34" class="dg-core" />
+  <text x="322" y="56" text-anchor="middle" class="dg-text">99,700 reviews of other books</text>
+  <text x="320" y="94" text-anchor="middle" class="dg-muted">the table reviews: 100,000 rows</text>
+</svg>
+<figcaption>Say the web shop's table of reviews holds 100,000 rows, and 300 of them are reviews of book 7. The page of book 7 needs only those 300 rows, the thin part on the left. But without an index, Postgres reads all 100,000 rows.</figcaption>
+</figure>
+<p>Is one read of the whole table slow? Not by itself. Say it takes 5 ms on a quiet machine. With few visitors, nobody notices that.</p>
+<p>But say the page of a book is loaded 1,000 times a second. Then Postgres must make 1,000 of these reads a second, many of them at the same time. Each read then probably takes much longer, because all the reads share the processors of the one database server. And each read holds its connection all that time.</p>
+<p>That is how a slow query can fill the connection pools.</p>
+
+<h2>The fix: one line</h2>
+<p>One line in the schema file, below the table, asks for the index:</p>
+<pre><code><mark>CREATE INDEX</mark> reviews_book_id <mark>ON reviews (book_id)</mark>;</code></pre>
+<ul>
+  <li><code>reviews_book_id</code>: the index's name. It is free to choose.</li>
+  <li><code>ON reviews (book_id)</code>: the index is for the table <code>reviews</code>, sorted by the column <code>book_id</code>.</li>
+</ul>
+<p>With this index, the query for the reviews of a book reads only the rows of that book.</p>
+
+<h2>The proof from the database: EXPLAIN ANALYZE</h2>
+<p>An idea about a slow query is still a guess. Postgres can show what it really does. With <strong><code>EXPLAIN ANALYZE</code></strong> in front of a query, Postgres runs the query and prints its plan. The plan says how Postgres ran the query, with the real numbers of rows and the real times (<a href="https://www.postgresql.org/docs/current/using-explain.html">PostgreSQL, Using EXPLAIN</a>).</p>
+<p>You can run <code>EXPLAIN ANALYZE</code> wherever you can type SQL, for example in <code>psql</code>, Postgres's own program for the terminal. MySQL has the same command.</p>
+<p>The command below asks for the plan of the web shop's query, for book 7:</p>
+<pre><code>EXPLAIN ANALYZE SELECT * FROM reviews WHERE book_id = 7;</code></pre>
+<p>Before the index, the plan would have lines like these. The numbers are made up. The form of the lines is that of the examples in Postgres's docs:</p>
+<pre><code> <mark>Seq Scan on reviews</mark>  (…) (actual … rows=300.00 loops=1)
+   Filter: (book_id = 7)
+   <mark>Rows Removed by Filter: 99700</mark>
+ Execution Time: 5.000 ms</code></pre>
+<p>A plan is a list of steps. A step is a line that starts with a name, such as <code>Seq Scan</code>. This plan has one step.</p>
+<ul>
+  <li><code>Seq Scan on reviews</code>: a sequential scan. Postgres read the table <code>reviews</code> row by row.</li>
+  <li><code>(…)</code>: the first brackets hold Postgres's estimates, made before it ran the query. The part after <code>actual</code> is what really happened.</li>
+  <li><code>rows=300.00</code>: this step found 300 rows and handed them on: the reviews of book 7. Postgres 18, the version that Ticket Drop's launcher starts, prints this count with two decimals (its docs, read in December 2026).</li>
+  <li><code>loops=1</code>: this step ran once. When a step runs more than once, such as <code>loops=2</code>, the count of rows is an average for each run (PostgreSQL, Using EXPLAIN).</li>
+  <li><code>Filter: (book_id = 7)</code>: the condition of the <code>WHERE</code>. Postgres checks it on each row that it reads.</li>
+  <li><code>Rows Removed by Filter: 99700</code>: Postgres read 99,700 other rows and threw them away. 300 plus 99,700 is 100,000: the whole table.</li>
+  <li><code>Execution Time</code>: the query took 5 ms.</li>
+</ul>
+<p>After the index, the same command would print no <code>Seq Scan on reviews</code>. Its plan would name the index instead, in a line such as <code>Index Scan using reviews_book_id on reviews</code> or <code>Bitmap Index Scan on reviews_book_id</code>. These are two of the ways in which Postgres uses an index. Such a line proves that Postgres used the new index.</p>
+<p>A <code>Bitmap Index Scan</code> comes with a line <code>Bitmap Heap Scan on reviews</code> above it. That is no scan of the whole table: Postgres first finds the rows in the index, and then fetches only those rows from the table (PostgreSQL, Using EXPLAIN).</p>
+<p>Then no row is removed by the filter, and the time is far lower.</p>
+<p>The rule to remember: a <code>Seq Scan</code> that reads a big table to find a few rows usually means a missing index. The index goes on the column that the query searches by.</p>
+<p>For Ticket Drop, this work is yours. Find the queries behind the slow endpoints, ask Postgres for their plans, and read them as above. An AI agent can find the queries and run the command. What stays yours is to read the plan, and to decide what it means.</p>
+
+<h2>What an index costs</h2>
+<ul>
+  <li><strong>Work on writes.</strong> Postgres must keep the index in step with the table: "This adds overhead to data manipulation operations" (PostgreSQL, Indexes). So an insert of a row does a little more work. So does an update that changes the indexed column.</li>
+  <li><strong>Disk space.</strong> Postgres stores each index in a disk file of its own (<a href="https://www.postgresql.org/docs/current/diskusage.html">PostgreSQL, Disk Usage</a>).</li>
+</ul>
+<p>How high that price is depends on the table. Ask two questions of an index. How often do queries search by its column? And how often are rows added, or changed in that column?</p>
+<p>In the web shop, every page of a book reads the reviews by their book, and a new review is written far less often than such a page is read. So there the index on <code>book_id</code> is cheap.</p>
+<p>This price, more work on writes and more disk space, is the reason why not every column gets an index. An index probably pays off on a column that queries search by, in a table that is read much more often than it is written.</p>
+<p>And Postgres does not always use an index. It uses one "when it thinks doing so would be more efficient than a sequential table scan" (PostgreSQL, Indexes). So for a small table, or for a query that needs most of the rows, reading the whole table is probably cheaper. The docs give the reason: "Fetching rows separately is much more expensive than reading them sequentially" (PostgreSQL, Using EXPLAIN).</p>
+
+<h2>Other databases and frameworks make this index for you</h2>
+<p>MySQL makes an index for a foreign key by itself (<a href="https://dev.mysql.com/doc/refman/8.4/en/create-table-foreign-keys.html">MySQL manual</a>). Some frameworks make that index on any database: Django for Python and Rails for Ruby, for example. So many developers have never met a foreign key without an index.</p>
+<p>A schema that is written by hand for Postgres gets none of this help.</p>
+
+<h2>Traps</h2>
+<ul>
+  <li>If a developer assumes that a foreign key has an index "because it is a key", every query by that column reads the whole table on Postgres. Nothing warns about it while the table is small.</li>
+  <li>If a developer creates the index by hand in the running database, and not in the schema file, the next fresh database is slow again.</li>
+  <li>If every column gets an index "to be safe", writes pay for indexes that no query uses.</li>
+  <li>If <code>EXPLAIN ANALYZE</code> stands in front of a statement that changes data, the rows are really changed. Postgres's docs: "the statement is actually executed" (<a href="https://www.postgresql.org/docs/current/sql-explain.html">PostgreSQL, EXPLAIN</a>).</li>
+</ul>
+
+<dl class="terms">
+  <dt>Sequential scan (<code>Seq Scan</code>)</dt>
+  <dd>Postgres reads a table from the first row to the last. On a big table, for a few rows, it usually means a missing index.</dd>
+  <dt>Index</dt>
+  <dd>A sorted list next to a table, so that Postgres finds rows by a column without reading the whole table. Postgres keeps it in step with the table, which adds a little work to writes.</dd>
+  <dt><code>EXPLAIN ANALYZE</code></dt>
+  <dd>Runs a query and prints the plan Postgres used, with real row counts and times. A <code>Seq Scan</code> over a big table usually means a missing index.</dd>
+</dl>
+
+
+
+<details>
+  <summary>FAQ (4 questions)</summary>
+  <p><strong>We use Laravel or Doctrine at work. Does a foreign key get an index there?</strong> On MySQL, yes: the database makes it. Doctrine's database library, DBAL, adds one on every database when it builds a schema. Its docs say that the index "ends up on every database, including the ones that never needed it" (<a href="https://www.doctrine-project.org/projects/doctrine-dbal/en/current/explanation/implicit-indexes.html">Doctrine DBAL</a>). Laravel's docs do not say who makes that index. So on Postgres, check whether the index is there.</p>
+  <p><strong>Should every foreign key get an index?</strong> Often, not always. Postgres's docs: "it is often a good idea to index the referencing columns too", but "this is not always needed" (PostgreSQL, Foreign Keys). A fair rule: index the foreign keys that your queries search by. That rule is this page's own, not the docs'.</p>
+  <p><strong>Can an index be added to a production database while people use it?</strong> With care. While Postgres builds an index, reads go on, but writes "are blocked until the index build is finished". The docs call that "often unacceptable" in production. Postgres can also build an index "concurrently", which lets writes go on (PostgreSQL, Indexes).</p>
+  <p><strong>What is <code>ANALYZE</code> on its own?</strong> Another command. <code>EXPLAIN ANALYZE</code> runs your query and reports on it. <code>ANALYZE</code> alone runs no query of yours. It makes Postgres collect statistics on the tables, such as the most common values of each column. Postgres picks its plan for a query with those statistics (<a href="https://www.postgresql.org/docs/current/sql-analyze.html">PostgreSQL, ANALYZE</a>).</p>
+</details>
+
+<h2>Check yourself</h2>
+<div id="quiz"></div>
+<p>Primary source: <a href="https://www.postgresql.org/docs/current/indexes-intro.html">PostgreSQL, Indexes: Introduction</a>. It is one short page.</p>
+
+<hr>
+<footer class="lesson-footer">
+  <p>Previous: <a href="08-finding-the-bottleneck.html">Finding the bottleneck, with a guess, a load in steps and the part that is full</a>. Next: <a href="10-proving-a-fix.html">Proving a fix, with one change and the same load</a>. <a href="index.html">All parts of level 2</a>.</p>
+</footer>
+</main>
+<script src="../assets/quiz.js"></script>
+<script>
+renderQuiz('quiz', [
+  {
+    q: 'A table grows from 100,000 rows to 200,000 rows. A query finds its rows with a sequential scan. What happens to the work of that query?',
+    options: [
+      'It doubles: every row is still checked',
+      'It stays the same: results are equal',
+      'It grows only when new rows match',
+    ],
+    correct: 0,
+    explain: 'A sequential scan goes through all rows of the table and checks each one. Twice the rows is twice the work, even when the query needs the same few rows, and whether the new rows match or not. With an index, Postgres looks the rows up and reads only those.',
+  },
+  {
+    q: 'A table of payments has an index on the column account_id, and none on its date. A new page lists the payments of one day. What does Postgres do for that page?',
+    options: [
+      'It uses the index that the table has',
+      'It reads every row of the whole table',
+      'It builds an index on the date itself',
+    ],
+    correct: 1,
+    explain: 'An index is a sorted list for one column. It helps a query that searches by that column. A search by the date gets no help from an index on the account, so Postgres reads every row. And Postgres builds no index by itself: somebody has to ask for one.',
+  },
+  {
+    q: 'In Postgres, the column book_id is a foreign key to the table books. Did Postgres make an index for it?',
+    options: [
+      'No: Postgres indexes primary keys, not foreign keys',
+      'Yes: every key column gets its own index',
+      'Yes, but only for checking that books exist',
+    ],
+    correct: 0,
+    explain: 'Postgres makes an index for a primary key by itself, and none for a foreign key. MySQL and some frameworks do make one, so many developers do not expect a foreign key without an index.',
+  },
+  {
+    q: 'A query needs 300 rows. Its plan says "Seq Scan", and "Rows Removed by Filter: 99700". What does that point to?',
+    options: [
+      'Too few connections in the pool of each instance',
+      'Too little memory to hold a table this big',
+      'No index on the column the query searches by',
+    ],
+    correct: 2,
+    explain: 'A Seq Scan reads the table row by row: here 100,000 rows to find 300. The index goes on the column that the query searches by. A plan says nothing about the pool or the memory: it shows how Postgres found the rows.',
+  },
+  {
+    q: 'A developer creates an index and wants proof that Postgres uses it for a query. What is that proof?',
+    options: [
+      'The shop feels faster in the browser',
+      'The index shows in the schema file',
+      'The plan of the query names it',
+    ],
+    correct: 2,
+    explain: 'With EXPLAIN ANALYZE in front of the query, Postgres prints the plan that it really used. A line that names the index, such as an index scan, shows that the index was used. An index in the schema file can still go unused: Postgres uses one only when it thinks that is cheaper.',
+  },
+  {
+    q: 'A developer puts EXPLAIN ANALYZE in front of a DELETE statement, only to see its plan. What happens to the rows?',
+    options: [
+      'Nothing: the statement is only being planned',
+      'They are deleted: the statement really runs',
+      'They are locked until the plan prints',
+    ],
+    correct: 1,
+    explain: 'EXPLAIN ANALYZE runs the statement to measure it. The docs of Postgres: "the statement is actually executed". For a query that only reads, that costs nothing. A statement that changes data really changes it.',
+  },
+  {
+    q: 'What does an index on a column cost?',
+    options: [
+      'Slower reads of the rows by other columns',
+      'More work on some writes, and disk space',
+      'Nothing: Postgres only uses it when it helps',
+    ],
+    correct: 1,
+    explain: 'Postgres must keep an index in step with its table, so inserts and some updates do a little more work. The index also takes disk space. Reads by another column are not slower.',
+  },
+  {
+    q: 'A team gives every column of every table an index, "to be safe". What is the price?',
+    options: [
+      'Inserts and updates pay for indexes nobody uses',
+      'Every read gets slower with each extra index',
+      'Nothing: an index that is unused costs nothing',
+    ],
+    correct: 0,
+    explain: 'Each index must be kept in step with the table on writes, and takes disk space, whether a query uses it or not. An index pays off only on a column that queries search by. Reads are not slowed by an extra index: Postgres just does not use it.',
+  },
+  {
+    q: 'A developer creates a missing index by hand in the running database, and the shop is fast again. The schema file stays as it was. What happens when the database is built fresh from that file?',
+    options: [
+      'The index is back: Postgres has remembered it',
+      'The index is gone, and the shop slow',
+      'The schema file fails on the missing index',
+    ],
+    correct: 1,
+    explain: 'A fresh database is built from the schema file. An index that exists only in the old running database is not in that file, so the fresh database has no such index, and the slow query is back. Nothing fails: the file just builds a database without that index.',
+  },
+  {
+    q: 'One read of a whole table takes 5 ms on a quiet machine. Why can that same read still make a busy shop slow?',
+    options: [
+      'Many such reads run at once, each holding a connection',
+      'A read gets slower each time it is run again',
+      'Postgres allows only one read of a table at once',
+    ],
+    correct: 0,
+    explain: 'One such read is hardly noticed. But under load, many of them run at the same time and share the same processors, so each one probably takes much longer. Each read holds its connection all that time. That is how a slow query can fill the connection pools. A read does not get slower by being run again, and Postgres lets many reads of one table run at once.',
+  },
+  {
+    q: 'A table has 20 rows. It has an index on the column that a query searches by, but the plan of that query shows a sequential scan. What is the most likely reason?',
+    options: [
+      'The index is broken and must be rebuilt',
+      'Reading 20 rows is cheaper than the index',
+      'Postgres needs a restart to see the index',
+    ],
+    correct: 1,
+    explain: 'Postgres uses an index only "when it thinks doing so would be more efficient than a sequential table scan". For a small table, or for a query that needs most of the rows, reading the whole table is probably cheaper. So the index is not broken, and Postgres needs no restart.',
+  },
+  {
+    q: 'A team moves an app from MySQL to Postgres, with the same tables and the same foreign keys. One page that was fast is now slow. What is the first thing to check?',
+    options: [
+      'Whether its foreign key column has an index',
+      'Whether Postgres needs more memory than MySQL did',
+      'Whether the primary keys lost their index too',
+    ],
+    correct: 0,
+    explain: 'MySQL makes an index for a foreign key by itself, and Postgres does not. So a query by a foreign key that was fast on MySQL can read the whole table on Postgres. Primary keys get their index on both.',
+  },
+  {
+    q: 'A table of log lines gets thousands of new rows every second, and somebody reads it about once a week. A developer wants an index on each of its columns. What speaks against that?',
+    options: [
+      'Postgres allows only one index for each single table',
+      'Every insert must update every one of those indexes',
+      'An index makes the weekly read slower, not faster',
+    ],
+    correct: 1,
+    explain: 'An index pays off on a column that queries search by, in a table that is read much more often than it is written. This table is the opposite: written all the time and read seldom. Each insert would do extra work for every index, for a read that happens once a week. Postgres allows many indexes on a table, and an index does not slow a read.',
+  },
+  {
+    q: 'Postgres stores its usual kind of index, the B-tree, as a tree. What does that buy a lookup?',
+    options: [
+      'It keeps the index small on the disk',
+      'It keeps the rows of the table sorted',
+      'It finds an entry in a few steps',
+    ],
+    correct: 2,
+    explain: 'The index is a sorted list, stored as a tree. So a lookup "might only have to walk a few levels deep into a search tree", even in a big table. The index sits next to the table: the rows of the table itself are not sorted by it. And an index takes disk space: the tree does not save any.',
+  },
+]);
+</script>
+</body>
+</html>

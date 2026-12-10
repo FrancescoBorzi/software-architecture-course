@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cheap Wins First, level 3</title>
+<link rel="stylesheet" href="../assets/style.css">
+<link rel="stylesheet" href="../assets/diagrams.css">
+</head>
+<body>
+<main>
+<header class="lesson-header">
+  <p class="kicker">Level 3 &middot; 12 parts &middot; about 176 minutes</p>
+  <h1>Cheap Wins First</h1>
+</header>
+<div class="callout">
+  <span class="label">In short</span>
+  <ul>
+    <li><strong>The problem:</strong> every visitor of Ticket Drop asks the same two questions: which events are there, and which seats are free. Almost every request asks one of them. Each request travels to an instance, and the instance runs the same query in Postgres again. One Postgres runs all those queries.</li>
+    <li><p><strong>The ideas:</strong> keep the two responses, the event list and the seat map, and hand them out again. The app can keep them in a cache: one cache in each instance, or one cache that all instances share. The cache keeps them for a short time, for example 5 seconds, or until a seat changes.</p>
+    <p>A cache in the gateway can keep them too. A header on each response, <code>Cache-Control</code>, says which caches may keep it, the browser's included.</p>
+    <p>A second Postgres, the replica, gets every change of the first Postgres, the primary, and makes the same change in its own tables. The replica answers the reads that still get past the caches.</p></li>
+    <li><p><strong>The price:</strong> each cache and the replica can show a response that is a little old. So you decide, for each response, how old it may be. A hold and a payment decide about seats and money. So they still ask the primary.</p>
+    <p>A buyer who has just held a seat should see it as held. One way: for a short time after a hold or a payment, that buyer's reads skip the gateway's cache and the app's cache. They go to the primary, for example for 30 seconds. Then only the cache in that buyer's browser can still show the old seat map. So the shop's page in that browser has to get past that cache too (<a href="09-read-your-writes.html">Part 9</a>).</p>
+    <p>The caches and the replica do not make a hold or a payment faster.</p></li>
+  </ul>
+</div>
+
+<h2 id="contents">The twelve parts</h2>
+<p>Each part can be read on its own, in its own sitting. Each ends with a short quiz: answer from memory, and each question locks after your first click.</p>
+<p>The last column of the table shows which steps of level 3 a part prepares. The list under the table shows the same per step.</p>
+<p>Parts 1 to 4 are about a cache in the app. Parts 5 and 6 are about the caches in front of the app: the browser's and the gateway's. Parts 7 and 8 are about the replica. Part 9 is about the buyer who must see their own seat. Parts 10 to 12 are about what to decide, what to measure, and what none of these fixes can do.</p>
+<div class="parts">
+<table>
+  <tr><th></th><th>Part</th><th>Minutes</th><th>You need it for</th></tr>
+  <tr><td>1</td><td><a href="01-a-cache-in-the-app.html">A cache in the app, with cache-aside</a></td><td>14</td><td>Step 2</td></tr>
+  <tr><td>2</td><td><a href="02-when-a-cache-forgets.html">When a cache forgets, TTL against invalidation</a></td><td>13</td><td>Step 2</td></tr>
+  <tr><td>3</td><td><a href="03-where-the-cache-lives.html">Where the cache lives, local or shared</a></td><td>11</td><td>Step 2</td></tr>
+  <tr><td>4</td><td><a href="04-caching-in-spring.html">Caching in Spring, with @Cacheable and its proxy</a></td><td>15</td><td>Step 2</td></tr>
+  <tr><td>5</td><td><a href="05-http-caching.html">HTTP caching, who may keep a response</a></td><td>14</td><td>Step 3</td></tr>
+  <tr><td>6</td><td><a href="06-a-shared-cache-in-front.html">A shared cache in front, the gateway and a CDN</a></td><td>15</td><td>Step 3</td></tr>
+  <tr><td>7</td><td><a href="07-a-read-replica.html">A read replica, a second Postgres that follows the first</a></td><td>14</td><td>Step 4</td></tr>
+  <tr><td>8</td><td><a href="08-reads-on-the-replica.html">Reads on the replica, decisions on the primary</a></td><td>15</td><td>Step 4</td></tr>
+  <tr><td>9</td><td><a href="09-read-your-writes.html">Read-your-writes, the buyer sees their own seat</a></td><td>19</td><td>Step 5</td></tr>
+  <tr><td>10</td><td><a href="10-how-stale-each-response-may-be.html">How stale each response may be</a></td><td>10</td><td>Step 6</td></tr>
+  <tr><td>11</td><td><a href="11-seeing-it-work.html">Seeing it work, with hit ratio, replication lag, before and after</a></td><td>23</td><td>Steps 1 and 6</td></tr>
+  <tr><td>12</td><td><a href="12-what-caches-and-a-replica-cannot-scale.html">What caches and a replica cannot scale</a></td><td>13</td><td>Step 6</td></tr>
+</table>
+<ul>
+  <li>Step 1: <a href="11-seeing-it-work.html">Seeing it work, with hit ratio, replication lag, before and after</a></li>
+  <li>Step 2: <a href="01-a-cache-in-the-app.html">A cache in the app, with cache-aside</a>; <a href="02-when-a-cache-forgets.html">When a cache forgets, TTL against invalidation</a>; <a href="03-where-the-cache-lives.html">Where the cache lives, local or shared</a>; <a href="04-caching-in-spring.html">Caching in Spring, with @Cacheable and its proxy</a></li>
+  <li>Step 3: <a href="05-http-caching.html">HTTP caching, who may keep a response</a>; <a href="06-a-shared-cache-in-front.html">A shared cache in front, the gateway and a CDN</a></li>
+  <li>Step 4: <a href="07-a-read-replica.html">A read replica, a second Postgres that follows the first</a>; <a href="08-reads-on-the-replica.html">Reads on the replica, decisions on the primary</a></li>
+  <li>Step 5: <a href="09-read-your-writes.html">Read-your-writes, the buyer sees their own seat</a></li>
+  <li>Step 6: <a href="10-how-stale-each-response-may-be.html">How stale each response may be</a>; <a href="11-seeing-it-work.html">Seeing it work, with hit ratio, replication lag, before and after</a>; <a href="12-what-caches-and-a-replica-cannot-scale.html">What caches and a replica cannot scale</a></li>
+</ul>
+</div>
+
+<figure class="diagram">
+<svg viewBox="0 0 640 246" role="img" aria-labelledby="d0-title">
+  <title id="d0-title">The places that can answer a request in this level: a browser with its own cache calls the gateway, which passes requests to three instances. The instances send writes and decisions to the primary Postgres, and reads that may be a little old to the replica. The primary sends its changes to the replica. The browser, the gateway, the instances and the primary were there before this level. New in this level are a cache for the app, in each instance or shared by all instances, a cache in the gateway, and the replica.</title>
+  <defs>
+    <marker id="d0-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" class="dg-arrow" />
+    </marker>
+  </defs>
+  <rect x="10" y="66" width="96" height="66" rx="4" class="dg-box" />
+  <text x="58" y="94" text-anchor="middle" class="dg-label">Browser</text>
+  <text x="58" y="114" text-anchor="middle" class="dg-muted">its own cache</text>
+  <path d="M 106 99 L 128 99" class="dg-line" marker-end="url(#d0-arrow)" />
+
+  <rect x="130" y="66" width="130" height="66" rx="4" class="dg-core" />
+  <text x="195" y="94" text-anchor="middle" class="dg-label">Gateway</text>
+  <text x="195" y="114" text-anchor="middle" class="dg-good">+ a cache</text>
+  <path d="M 260 99 L 282 99" class="dg-line" marker-end="url(#d0-arrow)" />
+
+  <rect x="284" y="66" width="130" height="66" rx="4" class="dg-core" />
+  <text x="349" y="94" text-anchor="middle" class="dg-label">3 instances</text>
+  <text x="349" y="114" text-anchor="middle" class="dg-good">+ a cache (Part 3)</text>
+
+  <path d="M 414 84 L 458 50" class="dg-line" marker-end="url(#d0-arrow)" />
+  <path d="M 414 114 L 458 152" class="dg-line" marker-end="url(#d0-arrow)" />
+
+  <rect x="460" y="14" width="170" height="62" rx="10" class="dg-box" />
+  <text x="545" y="40" text-anchor="middle" class="dg-label">Postgres, the primary</text>
+  <text x="545" y="59" text-anchor="middle" class="dg-muted">writes, and every decision</text>
+
+  <path d="M 545 76 L 545 122" class="dg-line dg-dashed" marker-end="url(#d0-arrow)" />
+  <text x="553" y="103" class="dg-muted">its changes</text>
+
+  <rect x="460" y="124" width="170" height="62" rx="10" class="dg-core" />
+  <text x="545" y="150" text-anchor="middle" class="dg-good">+ Postgres, the replica</text>
+  <text x="545" y="169" text-anchor="middle" class="dg-muted">reads that may be a little old</text>
+
+  <rect x="10" y="222" width="16" height="12" rx="2" class="dg-box" />
+  <text x="32" y="232" class="dg-muted">there before this level</text>
+  <rect x="190" y="222" width="16" height="12" rx="2" class="dg-core" />
+  <text x="212" y="232" class="dg-good">+ new or changed in this level</text>
+</svg>
+<figcaption>After this level, four places can answer most requests for the event list or a seat map. The request meets them in this order: the browser's own cache, the gateway's cache, the app's cache, and the replica, a second Postgres. The picture draws the app's cache with the instances. It can also be one cache that all instances share (<a href="03-where-the-cache-lives.html">Part 3</a>).</figcaption>
+</figure>
+<p>Writes and every decision, such as a hold, still go to the first Postgres, the primary. So can the reads of a buyer who has just held a seat or paid for it. For a short time, those reads then skip the caches on the server side (<a href="09-read-your-writes.html">Part 9</a>). The primary sends its changes to the replica.</p>
+
+<hr>
+<footer class="lesson-footer">
+  <p>Before: <a href="../02-why-is-it-slow/index.html">level 2, Why Is It Slow?</a>. <a href="../index.html">All levels</a>.</p>
+</footer>
+</main>
+</body>
+</html>

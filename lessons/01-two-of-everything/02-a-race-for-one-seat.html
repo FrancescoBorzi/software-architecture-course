@@ -1,0 +1,394 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>A race for one seat, and the update that checks and takes in one step: Two of Everything, level 1</title>
+<link rel="stylesheet" href="../assets/style.css">
+<link rel="stylesheet" href="../assets/diagrams.css">
+</head>
+<body>
+<main>
+<header class="lesson-header">
+  <p class="kicker">Level 1, Two of Everything &middot; part 2 of 9 &middot; about 27 minutes</p>
+  <h1>A race for one seat, and the update that checks and takes in one step</h1>
+</header>
+<p class="steps" data-steps="2 3">You need this for: steps 2 and 3 of level 1.</p>
+
+
+<h2>The problem: two visitors are promised the same seat</h2>
+<p>In Ticket Drop, buying a seat takes two clicks. The first click on a free seat reserves it for 5 minutes. Such a reservation is called a <strong>hold</strong>. The second click pays.</p>
+<p>Anna and Bob click the same free seat, A1, at the same moment. The app tells both of them: this seat is yours for a few minutes. Only one of them can pay for it. The other was promised a seat and cannot buy it.</p>
+
+<h2>Before the fix: the app looks, then writes</h2>
+<p>The table <code>seats</code> has one row for each seat. Three of its columns matter here. <code>status</code> says whether the seat is <code>free</code>, <code>held</code> or <code>sold</code>. <code>held_by</code> has the name of the visitor who holds it. <code>held_until</code> has the time at which the hold ends.</p>
+<p>This is the app's code for a hold, cut to its two SQL statements. In it, <code>jdbc</code> is Spring's <code>JdbcTemplate</code>, an object that runs SQL for the app:</p>
+<pre><code>List&lt;Map&lt;String, Object&gt;&gt; rows = jdbc.queryForList(
+    <mark>"SELECT id, status, held_until FROM seats WHERE id = ?"</mark>, seatId);
+<span class="cm">// ... not free: respond with 409. Free: write, without looking again</span>
+jdbc.update(
+    <mark>"UPDATE seats SET status = 'held', held_by = ?, held_until = ? WHERE id = ?"</mark>,
+    user, until, seatId);</code></pre>
+<ul>
+  <li>The <code>SELECT</code> reads the seat's row. The Java code after it checks whether the seat is free. If it is not, the app responds with HTTP status 409, which means "conflict": someone else has this seat.</li>
+  <li>The <code>UPDATE</code> writes the hold: it sets <code>status</code>, <code>held_by</code> and <code>held_until</code>. Its <code>WHERE</code> names only the seat. It does not ask whether the seat is still free.</li>
+</ul>
+<p>The <code>SELECT</code> looks, and the <code>UPDATE</code> writes. Between the look and the write, a moment passes. In that moment, another request can look too:</p>
+<figure class="diagram">
+<svg viewBox="0 0 640 290" role="img" aria-labelledby="d3-title">
+  <title id="d3-title">Anna's request and Bob's request both read seat A1 as free. Then Anna's request writes held by Anna, and Bob's request writes held by Bob over it. Both are told that the seat is theirs.</title>
+  <defs>
+    <marker id="d3-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" class="dg-arrow" />
+    </marker>
+    <marker id="d3-arrow-bad" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" class="dg-arrow-bad" />
+    </marker>
+  </defs>
+  <rect x="45" y="14" width="130" height="34" rx="4" class="dg-box" />
+  <text x="110" y="36" text-anchor="middle" class="dg-label">Anna's hold</text>
+  <rect x="265" y="14" width="110" height="34" rx="4" class="dg-core" />
+  <text x="320" y="36" text-anchor="middle" class="dg-label">Postgres</text>
+  <rect x="465" y="14" width="130" height="34" rx="4" class="dg-box" />
+  <text x="530" y="36" text-anchor="middle" class="dg-label">Bob's hold</text>
+  <line x1="110" y1="48" x2="110" y2="250" class="dg-lifeline" />
+  <line x1="320" y1="48" x2="320" y2="250" class="dg-lifeline" />
+  <line x1="530" y1="48" x2="530" y2="250" class="dg-lifeline" />
+
+  <path d="M 110 80 L 318 80" class="dg-line" marker-end="url(#d3-arrow)" />
+  <text x="214" y="73" text-anchor="middle" class="dg-mono">SELECT status, A1</text>
+  <path d="M 320 104 L 112 104" class="dg-line dg-dashed" marker-end="url(#d3-arrow)" />
+  <text x="214" y="98" text-anchor="middle" class="dg-text">free</text>
+
+  <path d="M 530 134 L 322 134" class="dg-line" marker-end="url(#d3-arrow)" />
+  <text x="426" y="127" text-anchor="middle" class="dg-mono">SELECT status, A1</text>
+  <path d="M 320 158 L 528 158" class="dg-line dg-dashed" marker-end="url(#d3-arrow)" />
+  <text x="426" y="152" text-anchor="middle" class="dg-text">free</text>
+
+  <path d="M 110 190 L 318 190" class="dg-line" marker-end="url(#d3-arrow)" />
+  <text x="214" y="183" text-anchor="middle" class="dg-mono">UPDATE held_by = Anna</text>
+  <path d="M 530 220 L 322 220" class="dg-line-bad" marker-end="url(#d3-arrow-bad)" />
+  <text x="426" y="213" text-anchor="middle" class="dg-mono">UPDATE held_by = Bob</text>
+
+  <text x="320" y="276" text-anchor="middle" class="dg-bad">Both hear "A1 is yours". Bob's write replaced Anna's.</text>
+</svg>
+<figcaption>Anna's request and Bob's request both read seat A1 as free, before either of them writes. Then Anna's request writes its hold, and Bob's request writes over it. Both visitors are told that A1 is theirs. The row now says Bob, so Anna is refused when she pays.</figcaption>
+</figure>
+<p>This kind of bug is a <strong>race condition</strong>: the result depends on which request is a moment faster. Its shape here has a name of its own, <strong>check-then-act</strong>. The code checks a thing, then acts on what it saw, and the thing changed in between.</p>
+<p>One instance of the app is enough for this bug. An instance is one running app. It handles many requests at the same moment, each on its own thread. A thread is one line of work inside a running program.</p>
+
+<h2>How such a bug is found: a load test, and the rules of the data</h2>
+<p>The race does not show when one person clicks through the shop. It needs two requests within the same few milliseconds. So it is found with a <strong>load test</strong>: a tool that sends many requests at once, as a crowd would.</p>
+<p>Ticket Drop comes with tools of its own, and step 3 of the NexEd page names two of them. The first, <code>./td loadtest --scenario rush</code>, is a load test for a rush: many visitors try to hold a few seats at the same moment, and then pay. The load test reports four things. Here is how to read each one:</p>
+<ul>
+  <li><strong>Holds granted and refused.</strong> This is the number of visitors who were told that a seat was theirs, and the number who were told that somebody else has it.</li>
+  <li><strong>Payments that succeeded.</strong> A hold can be paid for once. So more payments than holds granted means that some seat was paid for twice (<a href="03-one-sale.html">Part 3</a>).</li>
+  <li><strong>Broken promises.</strong> These are the visitors who were told that a seat was theirs, and then could not buy it. Any number above zero is the mark of the race of this part.</li>
+  <li><strong>Latency.</strong> This is how long the requests took, given as p50 and p95. Half of the requests were faster than the p50, and 95 in 100 were faster than the p95.</li>
+</ul>
+<p>Run the load test before any fix, and keep its output. After a fix, the same load test shows whether the first three counts moved.</p>
+<p>Two runs can be compared only if both start from the same state. Ticket Drop's README calls that state a clean stack. In a clean stack, the database is as it was at the first start, and the payment provider has forgotten the payments of earlier runs. To get one, stop <code>./run-infra</code> with Ctrl+C and start it again, as the README says.</p>
+
+<p>A load test counts what happened to the visitors: holds, payments, broken promises. To know whether the data is still right, check the data against rules that must always hold. Such a rule is called an <strong>invariant</strong>.</p>
+<p>The second tool that step 3 names, <code>./td verify</code>, checks the data against invariants about seats and money. One of them, in the words of the NexEd page: "a seat is sold at most once".</p>
+<p>The two tools answer two questions, so read them together. The load test says how many payments succeeded. The check of the data says which seats were paid for more than once, and by whom. If the same visitor paid twice for one seat, that visitor clicked "pay" twice, and both clicks were charged. That is the double click, the subject of <a href="03-one-sale.html">Part 3</a>.</p>
+<p>If two visitors were promised the same seat, the check of the data does not show it. The later hold wrote over the earlier one, so only one of the two visitors could pay. The load test's line with the broken promises counts the other visitor. That is the race of this part.</p>
+
+<h2>A first idea that fails: a lock in the app</h2>
+<p>Java has a keyword for "one at a time": <code>synchronized</code>. If a method is marked with it, only one thread at a time runs that method on the same object. The other threads wait (<a href="https://docs.oracle.com/javase/tutorial/essential/concurrency/syncmeth.html">Java Tutorials</a>).</p>
+<p>Spring makes one object of a controller for each instance of the app, unless it is told otherwise (<a href="https://docs.spring.io/spring-framework/reference/core/beans/factory-scopes.html">Spring, Bean Scopes</a>). So all requests of one instance use the same object. If the look and the write sit in such a method, Bob's request waits until Anna's request is done.</p>
+<p>That works while one instance runs. But this lock lives in the memory of one running program. Three instances are three programs, and each has a lock of its own. If Anna's request reaches instance 1 and Bob's request reaches instance 2, neither waits for the other.</p>
+<p>The NexEd page asks the question that leads further: "who is the only one that sees every request, however many copies of the app there are?" The page says "copies" for instances. The answer is the database: every instance uses the same Postgres.</p>
+
+<h2>One way: a statement that checks and takes in one step</h2>
+<p>The check moves into the <code>UPDATE</code> itself, into its <code>WHERE</code>. Then the look and the write are one statement, and nothing can come in between.</p>
+<p>If you choose this way for a hold in Ticket Drop, the statement is yours to write. So the code below shows the same idea in another shop: a web shop that sells the last copies of a book. Its table <code>products</code> has a column <code>stock</code>, with the number of copies that are left. The three double quotes open and close a Java string of several lines:</p>
+<pre><code>int rows = jdbc.update("""
+  UPDATE products SET stock = stock - 1
+   <mark>WHERE id = ? AND stock &gt; 0</mark>
+  """, productId);
+<mark>if (rows == 0)</mark> {
+    <span class="cm">// ... respond with 409: sold out</span>
+}</code></pre>
+<ul>
+  <li><code>stock &gt; 0</code>: the row is changed only if a copy is still left at the moment of the write.</li>
+  <li><code>rows</code>: the number of rows that the statement changed. 1 means that this buyer got a copy. 0 means that somebody else took the last one.</li>
+</ul>
+<p>Such a statement is called an <strong>atomic conditional update</strong>. Atomic means that it happens as one step: wholly, or not at all. Conditional means that it happens only if the condition in its <code>WHERE</code> holds.</p>
+<p>For a hold, the condition must say when a seat may be taken. The section "A hold has an end" below is about that. The rest of this part goes on with Anna, Bob and seat A1.</p>
+
+<h2>How it works: the second update waits, then checks again</h2>
+<p>Why can Bob's update not come in between the check and the write of Anna's update? Both updates want to change row A1. Postgres lets one of them go first, here Anna's. Anna's update locks row A1 until the update is final.</p>
+<p>The app's code for a hold sends its <code>UPDATE</code> with no transaction around it. Postgres then runs that update as a small transaction of its own. It makes the update final, or commits it, as soon as the update is done (<a href="https://www.postgresql.org/docs/18/tutorial-transactions.html">PostgreSQL, Transactions</a>). Until then, Bob's update waits.</p>
+<p>PostgreSQL's documentation says that the second one "will wait for the first updating transaction to commit or roll back". To roll back is to undo. After that, its <code>WHERE</code> "is re-evaluated to see if the updated version of the row still matches the search condition".</p>
+<p>Both quotes stand on the page <a href="https://www.postgresql.org/docs/18/transaction-iso.html">Transaction Isolation</a>, under Read Committed (version 18, read in December 2026). Read Committed is Postgres's default isolation level: the rule for what one transaction sees of other transactions that run at the same time. Ticket Drop does not change it.</p>
+<p>So when Anna's update is done, Postgres checks the <code>WHERE</code> of Bob's update again, on the row as Anna left it. The row now says held, so Bob's update changes 0 rows.</p>
+<figure class="diagram">
+<svg viewBox="0 0 640 270" role="img" aria-labelledby="d4-title">
+  <title id="d4-title">Both requests send an atomic conditional update, whose WHERE takes the seat only if it is free. Postgres lets Anna's update change row A1 first, and Bob's update waits. Then Postgres checks the WHERE of Bob's update again on the new row, and Bob's update changes 0 rows.</title>
+  <defs>
+    <marker id="d4-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" class="dg-arrow" />
+    </marker>
+  </defs>
+  <rect x="45" y="14" width="130" height="34" rx="4" class="dg-box" />
+  <text x="110" y="36" text-anchor="middle" class="dg-label">Anna's hold</text>
+  <rect x="265" y="14" width="110" height="34" rx="4" class="dg-core" />
+  <text x="320" y="36" text-anchor="middle" class="dg-label">Postgres</text>
+  <rect x="465" y="14" width="130" height="34" rx="4" class="dg-box" />
+  <text x="530" y="36" text-anchor="middle" class="dg-label">Bob's hold</text>
+  <line x1="110" y1="48" x2="110" y2="230" class="dg-lifeline" />
+  <line x1="320" y1="48" x2="320" y2="112" class="dg-lifeline" />
+  <line x1="320" y1="156" x2="320" y2="230" class="dg-lifeline" />
+  <line x1="530" y1="48" x2="530" y2="230" class="dg-lifeline" />
+
+  <path d="M 110 78 L 318 78" class="dg-line" marker-end="url(#d4-arrow)" />
+  <text x="214" y="71" text-anchor="middle" class="dg-mono">UPDATE … WHERE free</text>
+  <path d="M 530 96 L 322 96" class="dg-line" marker-end="url(#d4-arrow)" />
+  <text x="426" y="89" text-anchor="middle" class="dg-mono">UPDATE … WHERE free</text>
+
+  <rect x="262" y="112" width="116" height="44" rx="4" class="dg-soft" />
+  <text x="320" y="131" text-anchor="middle" class="dg-text">row A1 locked</text>
+  <text x="320" y="147" text-anchor="middle" class="dg-muted">Bob's update waits</text>
+
+  <path d="M 320 182 L 112 182" class="dg-line dg-dashed" marker-end="url(#d4-arrow)" />
+  <text x="214" y="175" text-anchor="middle" class="dg-good">1 row: Anna holds A1</text>
+  <path d="M 320 210 L 528 210" class="dg-line dg-dashed" marker-end="url(#d4-arrow)" />
+  <text x="426" y="203" text-anchor="middle" class="dg-bad">WHERE again: 0 rows</text>
+
+  <text x="320" y="256" text-anchor="middle" class="dg-muted">Bob's page shows "someone else has this seat" (status 409).</text>
+</svg>
+<figcaption>Say Anna's hold and Bob's hold each send an atomic conditional update for seat A1, whose WHERE takes the seat only if it is free. Postgres lets Anna's update change row A1 first, and Bob's update waits. Then Postgres checks the WHERE of Bob's update again, on the row as Anna's update left it. The row now says held, so Bob's update changes 0 rows, and Bob's page shows that someone else has this seat.</figcaption>
+</figure>
+
+<h2>A hold has an end</h2>
+<p>A hold must not last for ever. If a visitor clicks a seat and walks away, the seat would stay blocked. So each hold gets an end time in <code>held_until</code>, 5 minutes after the click. The 5 minutes are a setting of the app.</p>
+<p>What happens when the 5 minutes are over? Two things, and the first does not wait for the second:</p>
+<ul>
+  <li>The seat counts as free at once. The app's check for a hold looks at <code>status</code> and at <code>held_until</code>. A held seat whose <code>held_until</code> has passed counts as free, so the next visitor can take it.</li>
+  <li>Every 10 seconds, a job of the app sets the seats whose hold has run out back to <code>free</code> in the table. That job only tidies up.</li>
+</ul>
+<figure class="diagram">
+<svg viewBox="0 0 640 150" role="img" aria-labelledby="d5-title">
+  <title id="d5-title">A seat goes from free to held by a hold, and from held to sold by a payment. When the hold runs out, the seat goes from held back to free. A hold that has run out can be taken by the next hold at once.</title>
+  <defs>
+    <marker id="d5-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" class="dg-arrow" />
+    </marker>
+  </defs>
+  <rect x="30" y="70" width="120" height="44" rx="4" class="dg-box" />
+  <text x="90" y="97" text-anchor="middle" class="dg-label">free</text>
+  <rect x="260" y="70" width="120" height="44" rx="4" class="dg-core" />
+  <text x="320" y="97" text-anchor="middle" class="dg-label">held</text>
+  <rect x="490" y="70" width="120" height="44" rx="4" class="dg-box" />
+  <text x="550" y="97" text-anchor="middle" class="dg-label">sold</text>
+  <path d="M 150 82 L 258 82" class="dg-line" marker-end="url(#d5-arrow)" />
+  <text x="204" y="74" text-anchor="middle" class="dg-text">a hold</text>
+  <path d="M 260 102 L 152 102" class="dg-line dg-dashed" marker-end="url(#d5-arrow)" />
+  <text x="206" y="124" text-anchor="middle" class="dg-muted">the hold runs out</text>
+  <path d="M 380 92 L 488 92" class="dg-line" marker-end="url(#d5-arrow)" />
+  <text x="434" y="84" text-anchor="middle" class="dg-text">a payment</text>
+  <path d="M 300 70 C 300 36, 340 36, 340 68" class="dg-line" marker-end="url(#d5-arrow)" />
+  <text x="320" y="26" text-anchor="middle" class="dg-muted">run out: the next hold takes it at once</text>
+</svg>
+<figcaption>A seat is free, held or sold. A hold moves it from free to held, and a payment moves it from held to sold. When a hold runs out, the seat counts as free again, and the next hold can take it at once.</figcaption>
+</figure>
+
+<h2>The choice: four ways to stop the race</h2>
+<div class="table-scroll">
+<table>
+  <tr><th>Way</th><th>How it stops the race</th><th>What it costs, or where it fails</th></tr>
+  <tr><td>A lock in the app (<code>synchronized</code>)</td><td>Only one thread at a time runs the look and the write</td><td>It works inside one instance only. With two instances, the race is back</td></tr>
+  <tr><td>An atomic conditional update</td><td>The check sits in the <code>WHERE</code>, and the number of changed rows says who won</td><td>The check and the write must fit in one SQL statement</td></tr>
+  <tr><td>A pessimistic lock</td><td>The code reads the row with a <code>SELECT</code> that also locks it (<a href="03-one-sale.html">Part 3</a> shows how). The lock lasts until the write is final</td><td>A lock that other requests wait for. Worth it when something must happen between the look and the write</td></tr>
+  <tr><td>An optimistic lock</td><td>The row has a version number. The write succeeds only if the version is still the one that was read</td><td>One more column, and code for a write that is refused</td></tr>
+</table>
+</div>
+<p>The two kinds of lock are named after what the code expects. A pessimistic lock expects that somebody else wants the row, so it locks the row first. An optimistic lock expects that nobody else does. So it locks nothing, and only checks at the write. The FAQ below shows an optimistic lock on a hold.</p>
+<p>The last three ways all let the database decide, as the NexEd page asks. Which of them fits a hold is your choice. The last column of the table says what each one costs.</p>
+
+
+<h2>Traps</h2>
+<ul>
+  <li>If the code runs an atomic conditional update and ignores the number of changed rows, it still tells both visitors "yours". The row is right, but the response to the slower visitor is wrong.</li>
+  <li>If a developer keeps the <code>SELECT</code> in front and decides on its result, the race is back. A <code>SELECT</code> after the update may read the row for a message, but it never decides who won.</li>
+  <li>If a fix asks only whether the seat's status is <code>free</code>, it forgets the hold that has run out. That seat then stays blocked until the job sets it back to <code>free</code>, which can take 10 seconds.</li>
+  <li>If a team protects the hold with a lock in the app, every test with one instance passes. The bug returns on the day that a second instance starts.</li>
+</ul>
+
+<dl class="terms">
+  <dt>Race condition (check-then-act)</dt>
+  <dd>Two requests read the same state, then both act on what they read, so one change overwrites or doubles the other. Two threads in one instance are enough.</dd>
+  <dt>Atomic conditional update</dt>
+  <dd>One statement that checks and changes in a single step, such as <code>UPDATE … WHERE stock &gt; 0</code>. The number of changed rows says who won: 1 yours, 0 taken.</dd>
+  <dt>Hold</dt>
+  <dd>A seat reserved for one buyer until a deadline (<code>held_until</code>, 5 minutes by default). After the deadline it counts as free.</dd>
+  <dt>Invariant</dt>
+  <dd>A rule about the data that must hold at every moment, such as "a seat is sold at most once". A check of the data tests the invariants after a load test.</dd>
+</dl>
+
+<details>
+  <summary>FAQ (3 questions)</summary>
+  <p><strong>How would an optimistic lock work for a hold?</strong> The table <code>seats</code> would get a column <code>version</code>. Anna's request reads seat A1 with version 7. When it writes the hold, it also asks: is the version still 7? If it is, the write goes through, and the version becomes 8. If Bob was first, the version is 8 already, and Anna's write is refused.</p>
+  <p>JPA, Java's standard for mapping objects to tables, does this version check for the app's code. A field marked <code>@Version</code> holds the version. The JPA library updates that field at each write, here from 7 to 8.</p>
+  <p>If the row no longer has the version that was read, here 7, the library throws an <code>OptimisticLockException</code> (<a href="https://jakarta.ee/specifications/persistence/3.2/jakarta-persistence-spec-3.2">Jakarta Persistence 3.2</a>, section 3.5.2, read in December 2026). Ticket Drop has no JPA: its code runs plain SQL.</p>
+  <p><strong>Why status 409, and not 400 or 500?</strong> 409 means "conflict". The request itself was fine, but it conflicts with the state of the seat: someone else has it. A seat number that does not exist gets 404.</p>
+  <p><strong>Do the later levels come back to the hold?</strong> Yes. The code for a hold moves: at level 4 into a module of the app, and at level 5 into a service of its own, named <code>booking</code>. The race does not go away at any level. So the way that you choose here moves along with the code.</p>
+</details>
+
+<h2>Check yourself</h2>
+<div id="quiz"></div>
+<p>Primary source: <a href="https://www.postgresql.org/docs/18/transaction-iso.html">PostgreSQL 18, Transaction Isolation</a>. Read the part "Read Committed Isolation Level": its paragraph on <code>UPDATE</code> is the whole mechanism.</p>
+
+<hr>
+<footer class="lesson-footer">
+  <p>Previous: <a href="01-load-estimation.html">Load estimation, from one visitor to requests per second</a>. Next: <a href="03-one-sale.html">One sale, all or nothing, with a transaction, a lock on the row and constraints</a>. <a href="index.html">All parts of level 1</a>.</p>
+</footer>
+</main>
+<script src="../assets/quiz.js"></script>
+<script>
+renderQuiz('quiz', [
+  {
+    q: 'A team says: "Our app runs as one instance, so two requests cannot get in each other\'s way." Is the team right?',
+    options: [
+      'No: one instance runs many requests at once',
+      'Yes: a race needs at least two instances',
+      'No: but only when the database is slow',
+    ],
+    correct: 0,
+    explain: 'One instance handles many requests at the same moment, each on its own thread. Two of them can both look at a seat before either writes. So the race needs two requests, not two instances. A slow database is not needed either: a few milliseconds between the look and the write are enough.',
+  },
+  {
+    q: 'Anna and Bob send the atomic conditional update for seat A1 at the same moment, and Anna\'s runs first. What does Bob\'s update do?',
+    options: [
+      'It fails with an error from Postgres',
+      'It changes one row and replaces Anna',
+      'It waits, and then changes zero rows',
+    ],
+    correct: 2,
+    explain: 'Bob\'s update waits for Anna\'s. Then Postgres checks its WHERE again on the new row. The seat is no longer free, so 0 rows change, and the app responds with status 409. Postgres raises no error: an update that waits, and then changes 0 rows, is a normal result.',
+  },
+  {
+    q: 'A team puts the look and the write of the hold into a synchronized method. When does the race come back?',
+    options: [
+      'When two threads run in the same instance',
+      'When a second instance of the app starts',
+      'When the hold of a seat runs out',
+    ],
+    correct: 1,
+    explain: 'The lock lives in the memory of one running program. A second instance has a lock of its own, so a request there does not wait for a request here. Two threads in one instance are exactly what a synchronized method keeps apart. And a hold that runs out has nothing to do with this lock.',
+  },
+  {
+    q: 'A web shop sells its last book with one atomic conditional update. Then it tells each buyer "it is yours", without reading the number of changed rows. What goes wrong?',
+    options: [
+      'The stock drops to one below zero',
+      'Two buyers are both told they won',
+      'The second update ends in an error',
+    ],
+    correct: 1,
+    explain: 'The row is right: the condition in the WHERE lets only one update take the last book. But the slower update changed 0 rows, and only that number says so. If the code does not read it, the slower buyer gets the wrong response. The stock cannot drop below zero. And Postgres raises no error: an update that changes 0 rows is a normal result.',
+  },
+  {
+    q: 'A developer keeps a SELECT in front of the atomic conditional update, and answers "taken" or "yours" from what that SELECT read. What did the developer bring back?',
+    options: [
+      'A deadlock between the two statements',
+      'A slower update, but no bug',
+      'The race between look and write',
+    ],
+    correct: 2,
+    explain: 'What the SELECT read can be out of date a moment later. So a decision on its result is check-then-act again. Only the number of rows that the update changed says who won. A SELECT after the update may read the row for a message, but it never decides who won. The two statements of one request do not wait for each other, so there is no deadlock.',
+  },
+  {
+    q: 'A visitor holds a seat and walks away. The 5 minutes are over, but the job that tidies up has not run yet. Can the next visitor hold that seat?',
+    options: [
+      'Yes: a hold that ran out counts as free',
+      'No: the job must set the seat free first',
+      'No: only the first visitor can give it up',
+    ],
+    correct: 0,
+    explain: 'A hold has an end time, and a seat whose hold has run out counts as free at once. The job only tidies up the table afterwards. A fix for the race must keep that rule. If it does not, such a seat stays blocked until the job runs. Nobody has to give the seat up: the end time does that.',
+  },
+  {
+    q: 'A load test lets a crowd of shoppers reserve items, and then pay for them. It reports 20 reservations granted, and 26 payments that succeeded. What went wrong, most likely?',
+    options: [
+      'Six items were promised to two shoppers',
+      'Some reservations were paid for twice over',
+      'Six shoppers paid without having any reservation',
+    ],
+    correct: 1,
+    explain: 'A reservation can be paid for once. So 26 payments for 20 reservations mean that some of them were paid for more than once: the double click. An item that was promised to two shoppers shows in another line of the report, the broken promises. And nobody pays without a reservation: the shop takes a payment only for a reservation that it granted. The load test only counts. A check of the data says which items were paid for twice, and by whom.',
+  },
+  {
+    q: 'A load test reports a p95 of 900 ms for its requests. What does that say?',
+    options: [
+      'The average of all requests was about that',
+      'The slowest of all requests took that long',
+      '95 in 100 requests were faster than that',
+    ],
+    correct: 2,
+    explain: 'The p95 is the time that 95 in 100 requests stayed under. So 5 in 100 took longer, and the slowest request can be far above it. The average is another number: a few very slow requests pull it up, and many fast ones pull it down.',
+  },
+  {
+    q: 'A load test ends, and every request got a response without an error. What does that say about the data in the database?',
+    options: [
+      'Nothing yet: the data needs its own check',
+      'It is right: an error would have shown',
+      'Enough: a load test also checks the data',
+    ],
+    correct: 0,
+    explain: 'A load test counts what happened to the visitors. Whether the data is still right is another question: two requests can both get a friendly response, and leave one seat promised twice. So the data is checked against its invariants, the rules that must always hold, such as "a seat is sold at most once". The latency says how fast the requests were, not whether the data is right.',
+  },
+  {
+    q: 'Which of the four ways locks nothing, and only finds out at the write that somebody else was faster?',
+    options: [
+      'A pessimistic lock, on the seat\'s row',
+      'An optimistic lock, with a version number',
+      'A lock in the app, with synchronized',
+    ],
+    correct: 1,
+    explain: 'An optimistic lock expects that nobody else wants the row. It reads a version number, and its write succeeds only if the row still has that version. A pessimistic lock expects the opposite, and locks the row when it looks. A lock in the app also makes the other requests wait, but only inside one instance.',
+  },
+  {
+    q: 'Between the look and the write, the code must call another company\'s system. Which way to stop a race still fits?',
+    options: [
+      'An atomic conditional update, as one statement',
+      'A synchronized method in each running instance',
+      'A pessimistic lock, kept until the write',
+    ],
+    correct: 2,
+    explain: 'An atomic conditional update needs the check and the write in one SQL statement, and one statement cannot hold a call to another system. A pessimistic lock locks the row at the look, and keeps the lock until the write is final. The other requests wait all that time: that is its price. A synchronized method works inside one instance only.',
+  },
+  {
+    q: 'A team runs a load test, fixes a bug, and runs the load test again, without a restart of the stack. What is wrong with comparing the two results?',
+    options: [
+      'The second run starts from another state',
+      'Nothing: the same test gives comparable counts',
+      'The fix has changed the load test',
+    ],
+    correct: 0,
+    explain: 'After the first run, seats are sold and payments are recorded. The second run starts from that state, so its counts mean something else. Two runs can be compared only if both start from a clean stack. Even then, the counts of a race differ a little from run to run: they depend on which request is a moment faster. And a fix changes the app, not the tool.',
+  },
+  {
+    q: 'After a rush, a load test reports 3 broken promises. What is that the mark of?',
+    options: [
+      'Three visitors paid twice for a seat',
+      'Two visitors were promised the same seat',
+      'Three requests were slower than the p95',
+    ],
+    correct: 1,
+    explain: 'A broken promise is a visitor who was told that a seat was theirs, and then could not buy it. That happens when a later hold writes over an earlier one: the race of this part. A visitor who paid twice shows in the count of payments. And the latency says nothing about promises.',
+  },
+  {
+    q: 'After a load test, a check of the data finds a seat that the same visitor paid for twice. Which bug is that?',
+    options: [
+      'The race for a hold: two visitors won',
+      'A hold that ran out before the payment',
+      'The double click: both clicks took the money',
+    ],
+    correct: 2,
+    explain: 'The same visitor twice means that this visitor clicked "pay" twice, and both clicks were charged. In the race for a hold, two different visitors are promised one seat, and only one of them can pay. A hold that has run out leads to a refused payment, not to a second one.',
+  },
+]);
+</script>
+</body>
+</html>

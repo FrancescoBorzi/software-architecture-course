@@ -1,0 +1,198 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>An ADR, a decision written down with what it cost: Two of Everything, level 1</title>
+<link rel="stylesheet" href="../assets/style.css">
+<link rel="stylesheet" href="../assets/diagrams.css">
+</head>
+<body>
+<main>
+<header class="lesson-header">
+  <p class="kicker">Level 1, Two of Everything &middot; part 9 of 9 &middot; about 12 minutes</p>
+  <h1>An ADR, a decision written down with what it cost</h1>
+</header>
+<p class="steps" data-steps="7">You need this for: step 7 of level 1.</p>
+
+
+<h2>The problem: the reason is gone</h2>
+<p>A year from now, a new developer opens Ticket Drop and asks: why are the logins kept this way, and not in one of the other ways? If nobody remembers, that developer has two choices, and both are bad. Michael Nygard, whose blog post of 2011 described the ADR, names them: "Blindly accept the decision", or "Blindly change it" (<a href="https://cognitect.com/blog/2011/11/15/documenting-architecture-decisions">Documenting Architecture Decisions</a>).</p>
+<p>The code shows what was built. It does not show what was weighed and rejected, or what the choice costs.</p>
+
+<h2>The idea: one short file for each decision</h2>
+<p>An <strong>ADR</strong>, short for Architecture Decision Record, is a short text file about one decision. It lives in the repository, next to the code that it explains. Ticket Drop keeps its ADRs in the folder <code>docs/adr</code>, with a template for new ones.</p>
+<p>Above its text, an ADR has a number, a title, a date and a status. In Ticket Drop's template, the status is one of three: proposed, accepted, or replaced by a later ADR. The text has four parts, and each part answers a question:</p>
+<figure class="diagram">
+<svg viewBox="0 0 640 242" role="img" aria-labelledby="d18-title">
+  <title id="d18-title">The four parts of an ADR, each with its question and an example line from a web shop. Context: what is the situation, and what did you measure? Decision: what did you decide to do? Alternatives: which other ways did you look at, and why not those? Consequences: what gets easier, and what gets harder?</title>
+  <rect x="10" y="12" width="150" height="48" rx="4" class="dg-core" />
+  <text x="85" y="41" text-anchor="middle" class="dg-label">Context</text>
+  <rect x="170" y="12" width="460" height="48" rx="4" class="dg-box" />
+  <text x="184" y="32" class="dg-text">What is the situation? What did you measure?</text>
+  <text x="184" y="50" class="dg-muted">the product page takes 3 seconds when 500 shoppers visit at once</text>
+
+  <rect x="10" y="68" width="150" height="48" rx="4" class="dg-core" />
+  <text x="85" y="97" text-anchor="middle" class="dg-label">Decision</text>
+  <rect x="170" y="68" width="460" height="48" rx="4" class="dg-box" />
+  <text x="184" y="88" class="dg-text">What did you decide to do?</text>
+  <text x="184" y="106" class="dg-muted">"We will cache the product page for 60 seconds."</text>
+
+  <rect x="10" y="124" width="150" height="48" rx="4" class="dg-core" />
+  <text x="85" y="153" text-anchor="middle" class="dg-label">Alternatives</text>
+  <rect x="170" y="124" width="460" height="48" rx="4" class="dg-box" />
+  <text x="184" y="144" class="dg-text">Which other ways did you look at? Why not those?</text>
+  <text x="184" y="162" class="dg-muted">A bigger database server: no code to change, but twice the cost</text>
+
+  <rect x="10" y="180" width="150" height="48" rx="4" class="dg-core" />
+  <text x="85" y="209" text-anchor="middle" class="dg-label">Consequences</text>
+  <rect x="170" y="180" width="460" height="48" rx="4" class="dg-box" />
+  <text x="184" y="200" class="dg-text">What gets easier? What gets harder?</text>
+  <text x="184" y="218" class="dg-muted">a new price can show up to 60 seconds late</text>
+</svg>
+<figcaption>The four parts of an ADR. Each part answers a question. Under each question stands one example line, from a made-up ADR of a web shop that had a slow product page. The context says what the situation was. The decision says what was chosen. The alternatives say which other ways were weighed, and why they lost. The consequences say what got easier and what got harder.</figcaption>
+</figure>
+<p>The form comes from the post that Michael Nygard wrote in 2011. His parts are a title, a status, the context, the decision and the consequences. Some templates, Ticket Drop's among them, add a part for the alternatives.</p>
+
+<h2>What makes an ADR good: every way with its cost</h2>
+<p>Almost every choice in this level is a <strong>trade-off</strong>: each way gains one thing and gives up another. Take sticky sessions, where the gateway sends each visitor to the same instance every time. They need no shared store for the logins. But when that instance stops, its visitors lose their login (<a href="07-a-login-that-survives-a-change-of-instance.html">Part 7</a>). A good ADR shows both sides:</p>
+<ul>
+  <li><strong>Numbers, and unknowns that are named.</strong> For example: the load that you estimated for Friday at 10:00, when ten thousand people come for 200 seats (<a href="01-load-estimation.html">Part 1</a>). And what nobody knows yet: for example, how many requests per second one instance can carry.</li>
+  <li><strong>Alternatives that somebody would really pick</strong>, each with what it would give, and why it lost here.</li>
+  <li><strong>The cost of the chosen way too</strong>, also a cost that nobody has measured yet. Then the ADR says that it is not measured. In the web shop's ADR: "The cache uses more memory, and we have not measured how much." Nygard: "All consequences should be listed here, not just the 'positive' ones."</li>
+</ul>
+<p>The NexEd page asks the ADR of this level for exactly that. It must compare "at least two options for the sessions and for the digest, with their costs". The sessions hold the logins (<a href="07-a-login-that-survives-a-change-of-instance.html">Part 7</a>), and the digest is the mail to the organiser (<a href="08-a-job-that-must-run-once.html">Part 8</a>).</p>
+<p>The ADR must also say "what your estimate means for Friday at 10:00". That is the point on numbers and unknowns above, applied to your own estimate. Give your number for Friday at 10:00, what it tells you, and what it cannot tell you yet.</p>
+<p>The description of the exam on the course page in NexEd asks for the same things. It wants "not only what you built, but why, what it cost and what you rejected".</p>
+
+
+<h2>A decision that changes</h2>
+<p>Designs change. When a later decision replaces an earlier one, the old ADR is not rewritten, and not deleted. A new ADR is written, with the next number. The old ADR changes in one line only: its status now names the ADR that replaced it.</p>
+<p>Nygard: "If a decision is reversed, we will keep the old one around, but mark it as superseded." Superseded means: replaced by a later one. So the folder reads as a history: what was decided, when, and what came after it.</p>
+
+
+<h2>Traps</h2>
+<ul>
+  <li>If an ADR lists alternatives that nobody would pick, it shows nothing. The alternatives are there to show what was given up. At this level, "do nothing" is such an alternative: with a second instance, the logins would be lost, and the mail would go out twice.</li>
+  <li>If the only reason is "best practice", the reader learns nothing about this project. A reason names a gain or a cost here.</li>
+  <li>If the consequences hold only good news, the ADR reads as an advert. Every way in this level has a price, and the ADR is the place where it is written down.</li>
+  <li>If a team rewrites an old ADR when the design changes, the history is gone. Nobody can see any more what was true when the old code was written.</li>
+</ul>
+
+<dl class="terms">
+  <dt>ADR (Architecture Decision Record)</dt>
+  <dd>A short file recording one decision: context, decision, alternatives, consequences. Never rewritten: a later ADR replaces it, and the status of the old ADR then names the new one.</dd>
+  <dt>Trade-off</dt>
+  <dd>A choice in which each way gains one thing and gives up another. An ADR names both sides.</dd>
+</dl>
+
+<details>
+  <summary>FAQ (2 questions)</summary>
+  <p><strong>How long is an ADR?</strong> Short. Nygard: "The whole document should be one or two pages long." It must be long enough for real alternatives and real costs, and no longer.</p>
+  <p><strong>Do the later levels keep writing ADRs?</strong> Yes. Each level of Ticket Drop ends with a decision, and so with an ADR. By level 13, the last level of Ticket Drop, the folder <code>docs/adr</code> tells how the design grew, and why. Level 13 also asks for a line in every earlier ADR that a later decision replaced: its status then names the later ADR.</p>
+</details>
+
+<h2>Check yourself</h2>
+<div id="quiz"></div>
+<p>Primary source: <a href="https://cognitect.com/blog/2011/11/15/documenting-architecture-decisions">Michael Nygard, Documenting Architecture Decisions</a>. It is the original post, and it is short.</p>
+<footer class="lesson-footer">
+  <p>Previous: <a href="08-a-job-that-must-run-once.html">A job that must run once, with a timer in every instance</a>. <a href="index.html">All parts of level 1</a>.</p>
+</footer>
+</main>
+<script src="../assets/quiz.js"></script>
+<script>
+renderQuiz('quiz', [
+  {
+    q: 'An ADR must name at least two alternatives. A team fills them in with two ways that nobody in the team would pick. What is wrong with that?',
+    options: [
+      'It shows nothing that was given up',
+      'Nothing: the ADR has its two alternatives',
+      'Nothing: weak alternatives make the choice clear',
+    ],
+    correct: 0,
+    explain: 'The alternatives are there to show what was given up. A way that nobody would pick shows nothing, however many of them the ADR lists. And a choice that only looks clear because the alternatives are weak tells the next developer nothing. Real alternatives are ways that other teams do pick, each with what it would give and why it lost here.',
+  },
+  {
+    q: 'A later decision replaces the decision of an old ADR. What happens to the old file?',
+    options: [
+      'It is deleted, and the new one stays',
+      'Its text is rewritten to fit the code',
+      'Its status names the ADR that replaced it',
+    ],
+    correct: 2,
+    explain: 'ADRs are kept as a history. The old ADR stays as it was, and only its status changes: it names the later ADR. Then anyone can see what was decided at the time, and what came after it.',
+  },
+  {
+    q: 'An ADR of a web shop says: "A new price can show up to 60 seconds late." In which part of the ADR does that sentence belong?',
+    options: [
+      'The context',
+      'The consequences',
+      'The alternatives',
+    ],
+    correct: 1,
+    explain: 'The sentence says what got harder after the decision, so it is a consequence. The context is the situation before the decision, and what was measured then. The alternatives are the other ways that were weighed, and why they lost.',
+  },
+  {
+    q: 'A year after a decision, a new developer wants to change it. What does an ADR spare that developer?',
+    options: [
+      'Reading the code that was built',
+      'Measuring before the change is made',
+      'Accepting or changing the decision blindly',
+    ],
+    correct: 2,
+    explain: 'Without the reason, the developer can only accept the decision blindly, or change it blindly: those are the two bad choices that Nygard names. The ADR says what was weighed and rejected, and what the choice costs. It does not replace the code, which shows what was built. And a change still needs its own measurement.',
+  },
+  {
+    q: 'An ADR chose a cache, and its consequences say: "The product page is fast again." The team never measured how much memory the cache uses. What belongs in the ADR?',
+    options: [
+      'That cost too, said as not measured',
+      'Nothing more: a cost needs a number',
+      'That cost, once somebody has measured it',
+    ],
+    correct: 0,
+    explain: 'Every way has a price, and the ADR is the place where it is written down, also a price that nobody has measured yet. Then the reader knows that the cost exists, and that its size is unknown. Nygard: "All consequences should be listed here, not just the \'positive\' ones." An ADR that waits for a number often never gets it.',
+  },
+  {
+    q: 'An ADR rejects an option with the words "not best practice", and gives no other reason. What does a reader learn from that?',
+    options: [
+      'That the option is wrong for every project',
+      'Nothing about what it costs in this project',
+      'That the option would cost this project more',
+    ],
+    correct: 1,
+    explain: 'A reason names a gain or a cost in this project. "Best practice" names neither. So the reader cannot tell whether the option would still lose after the project has changed. The words name no cost at all, and they do not make an option wrong everywhere.',
+  },
+  {
+    q: 'Your ADR for this level says how the logins are kept, with the cost of that way. What does it still lack that the NexEd page asks for?',
+    options: [
+      'The code of the way you chose',
+      'One more option, with its own cost',
+      'A longer text for the decision itself',
+    ],
+    correct: 1,
+    explain: 'The NexEd page asks the ADR to compare at least two options for the sessions and for the digest, with their costs. One way with no alternative shows no choice. The code is in the repository already. And a longer decision adds nothing: an ADR is a short file.',
+  },
+  {
+    q: 'An ADR of a web shop says: "The product page takes 3 seconds when 500 shoppers visit at once." In which part of the ADR does that sentence belong?',
+    options: [
+      'The context',
+      'The decision',
+      'The consequences',
+    ],
+    correct: 0,
+    explain: 'The sentence says what the situation was, and what was measured, before anything was decided. That is the context. The decision says what the team will do, in a sentence or two. The consequences say what got easier and what got harder after it.',
+  },
+  {
+    q: 'The NexEd page asks your ADR to say what your estimate means for Friday at 10:00. What can an honest ADR say about that at this level?',
+    options: [
+      'The exact number of instances that Friday needs',
+      'The load that arrives, and what stays unknown',
+      'That the app will carry the estimated load',
+    ],
+    correct: 1,
+    explain: 'The estimate gives the load that arrives. It cannot say how many instances that load takes: for that, somebody must first measure what one instance can carry (Part 1). A good ADR gives its numbers, and names what nobody knows yet. An exact number of instances would be a guess, written down as a fact. And the estimate is the load that arrives, not the load that the app can carry.',
+  },
+]);
+</script>
+</body>
+</html>

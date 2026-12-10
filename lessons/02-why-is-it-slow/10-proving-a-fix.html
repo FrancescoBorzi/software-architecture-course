@@ -1,0 +1,340 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Proving a fix, with one change and the same load: Why Is It Slow?, level 2</title>
+<link rel="stylesheet" href="../assets/style.css">
+<link rel="stylesheet" href="../assets/diagrams.css">
+</head>
+<body>
+<main>
+<header class="lesson-header">
+  <p class="kicker">Level 2, Why Is It Slow? &middot; part 10 of 10 &middot; about 23 minutes</p>
+  <h1>Proving a fix, with one change and the same load</h1>
+</header>
+<p class="steps" data-steps="4 5">You need this for: steps 4 and 5 of level 2.</p>
+
+
+<h2>The problem: "it feels faster now"</h2>
+<p>A developer adds an index, doubles the number of database connections of each instance, and starts a fourth instance. The shop is faster. Which of the three changes helped?</p>
+<p>Nobody knows. The level's NexEd page has a warning for this. "If you change three things and it gets faster, you know nothing about which one helped, and one of them may even have made it worse."</p>
+
+<h2>The idea: one change, the same load, twice</h2>
+<ol>
+  <li>Run a load test, and note the number that shows the problem.</li>
+  <li>Change one thing.</li>
+  <li>Run exactly the same load test again, and read the same number.</li>
+</ol>
+<p>The pair of runs is a <strong>before and after</strong>. "The same" means: the same rate and the same length, on the same machine, with the same number of instances and the same data. Then only the change can explain a big difference.</p>
+<figure class="diagram">
+<svg viewBox="0 0 640 240" role="img" aria-labelledby="d16-title">
+  <title id="d16-title">Two graphs over the same three minutes. Top: requests per second at the gateway, the same in run 1 and run 2. Bottom: the p95 at the gateway climbs over the red line for too slow in run 1 and stays far under that line in run 2. Between the runs came the one change.</title>
+  <text x="20" y="62" class="dg-label">requests</text>
+  <text x="20" y="78" class="dg-muted">per second</text>
+  <text x="350" y="24" text-anchor="middle" class="dg-muted">the same both times</text>
+  <line x1="120" y1="92" x2="600" y2="92" class="dg-line" />
+  <polyline points="120,92 150,92 180,44 290,44 320,92 380,92 410,44 520,44 550,92 600,92" class="dg-line" />
+
+  <text x="20" y="160" class="dg-label">p95</text>
+  <text x="20" y="176" class="dg-muted">at the gateway</text>
+  <line x1="120" y1="200" x2="600" y2="200" class="dg-line" />
+  <line x1="120" y1="165" x2="600" y2="165" class="dg-line-bad" />
+  <text x="596" y="158" text-anchor="end" class="dg-bad">too slow</text>
+  <polyline points="120,198 180,198 290,142 320,198 600,198" class="dg-line" />
+  <text x="278" y="132" text-anchor="middle" class="dg-bad">over the line</text>
+  <text x="465" y="190" text-anchor="middle" class="dg-good">far under the line</text>
+
+  <line x1="350" y1="36" x2="350" y2="206" class="dg-lifeline" />
+  <text x="235" y="226" text-anchor="middle" class="dg-muted">run 1: before</text>
+  <text x="350" y="226" text-anchor="middle" class="dg-label">the change</text>
+  <text x="465" y="226" text-anchor="middle" class="dg-muted">run 2: after</text>
+</svg>
+<figcaption>This sketch shows a dashboard with two runs of the same load test. The traffic is the same both times. In the first run, the p95 goes above the red line, the line that marks too slow. The p95 is the time that 95 in 100 requests stay under (<a href="03-percentiles-and-buckets.html">Part 3</a>). Then comes the one change. In the second run, the p95 stays far under the line.</figcaption>
+</figure>
+<p>What to keep from the two runs:</p>
+<ul>
+  <li><strong>The number that showed the problem, read twice.</strong> If the p95 at one load showed the problem, read the p95 at that same load again after the change.</li>
+  <li><strong>The graph of the part that was full.</strong> Is that part still full in the second run, or does it have room now?</li>
+  <li><strong>A picture of the dashboard for each run.</strong> The level's NexEd page asks for them: "<code>docs/img/</code> holds a before and an after of the same load."</li>
+</ul>
+<p>Two such numbers are evidence. "It feels faster" is not.</p>
+<p>How to read the pair. If the second number is far better, and the part that was full has room now, the change took the cause away. If the two numbers are about the same, the change did not touch the cause: that is a finding too. If the second number is only a little better, run both again, because two runs of the same load never give exactly the same number.</p>
+<p>The level's NexEd page asks for such a number in every written decision. "From now on every ADR contains at least one number from your dashboard." An ADR is the written record of a decision (<a href="../01-two-of-everything/index.html">level 1</a>).</p>
+
+<h2>The choice: which one change?</h2>
+<p>Say the graphs showed a part that is full (<a href="08-finding-the-bottleneck.html">Part 8</a>), for example the connection pools. A pool is an instance's set of open database connections, 10 by default (<a href="06-saturation.html">Part 6</a>). And say <code>EXPLAIN ANALYZE</code> showed how a slow query runs (<a href="09-an-index.html">Part 9</a>). Then several changes come to mind. Each of them helps in some situation, and each has its price:</p>
+<div class="table-scroll">
+<table>
+  <tr><th>The change</th><th>What it does</th><th>When it helps</th><th>What it costs</th></tr>
+  <tr><td>A bigger connection pool</td><td>More requests work in the database at the same time</td><td>When the database has room for more work at once. Only a load test with the bigger pool shows that (the FAQ below)</td><td>More work at once for the database. Above some size, every query gets slower (the FAQ below)</td></tr>
+  <tr><td>A cache</td><td>It keeps a result and uses it again, so fewer queries reach the database</td><td>When many visitors ask for the same data</td><td>Visitors can see old data. And a query that the cache cannot serve is as slow as before (<a href="../03-cheap-wins-first/index.html">level 3</a>)</td></tr>
+  <tr><td>More instances</td><td>More processor time and memory for the app</td><td>When the instances themselves work at their limit (Part 6)</td><td>More to run and to pay for. And more connections to the same database</td></tr>
+  <tr><td>A faster query, for example through an index</td><td>Each request needs the database for a shorter time</td><td>When a query does more work than its result needs (Part 9)</td><td>For an index: a little work on writes, and some disk space</td></tr>
+</table>
+</div>
+<p>Which change fits depends on what your own graphs and your own database showed. A rule helps to choose: fix the cause before the symptoms. A full pool and a slow page are symptoms. So ask of each change: does it take away what makes the requests slow, or does it only make room for more slow requests?</p>
+<p>For Ticket Drop, the list of changes and the choice are yours. Your ADR names the change that you made, and also the changes that you turned down, each with its reason.</p>
+
+<h2>What a measurement can claim: a limit, or only "at least"</h2>
+<p>Before any measurement, there is only the estimate from <a href="../01-two-of-everything/index.html">level 1</a>: how many requests a second a sale brings. Now a measurement can stand next to that estimate. The number of requests that the shop answers in a second is its <strong>throughput</strong>. The load that the shop carries is the highest throughput at which its p95 stays under the line for too slow.</p>
+<figure class="diagram">
+<svg viewBox="0 0 640 250" role="img" aria-labelledby="d17-title">
+  <title id="d17-title">The p95 against page loads per second, in a made-up series of runs. Before the change, the p95 is 250 ms at 900, the limit, crosses the line of 300 ms before 1,000 and reaches 1.5 s at 1,200. After the change, the p95 is under 10 ms at 1,000 and at 1,200. At 1,600 the load generator fails.</title>
+  <defs>
+    <marker id="d17-arrow-bad" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" class="dg-arrow-bad" />
+    </marker>
+  </defs>
+  <path d="M 80 40 L 80 206 L 590 206" class="dg-line" />
+  <text x="80" y="32" text-anchor="middle" class="dg-muted">p95</text>
+  <text x="74" y="204" text-anchor="end" class="dg-muted">0 ms</text>
+  <text x="74" y="129" text-anchor="end" class="dg-muted">300 ms</text>
+  <text x="74" y="54" text-anchor="end" class="dg-muted">600 ms</text>
+  <text x="80" y="222" text-anchor="middle" class="dg-muted">0</text>
+  <text x="205" y="222" text-anchor="middle" class="dg-muted">400</text>
+  <text x="330" y="222" text-anchor="middle" class="dg-muted">800</text>
+  <text x="455" y="222" text-anchor="middle" class="dg-muted">1,200</text>
+  <text x="580" y="222" text-anchor="middle" class="dg-muted">1,600</text>
+  <text x="335" y="242" text-anchor="middle" class="dg-muted">page loads per second to all three instances, two requests each</text>
+  <path d="M 80 125 L 590 125" class="dg-line dg-dashed" />
+  <text x="588" y="118" text-anchor="end" class="dg-muted">too slow</text>
+  <path d="M 111 197 L 268 197 L 361 136 L 393 117 L 408 42" class="dg-line-bad" marker-end="url(#d17-arrow-bad)" />
+  <circle cx="361" cy="136" r="3" class="dg-arrow-bad" />
+  <circle cx="393" cy="117" r="3" class="dg-arrow-bad" />
+  <text x="300" y="152" text-anchor="end" class="dg-bad">before the change</text>
+  <text x="416" y="48" class="dg-bad">p95 1.5 s at 1,200</text>
+  <circle cx="361" cy="136" r="6" class="dg-ring" />
+  <text x="352" y="113" text-anchor="end" class="dg-bad">limit: 900</text>
+  <path d="M 393 199 L 455 199" class="dg-line-accent" />
+  <path d="M 455 199 L 580 199" class="dg-line-accent dg-dashed" />
+  <circle cx="393" cy="199" r="3" class="dg-arrow-accent" />
+  <circle cx="455" cy="199" r="3" class="dg-arrow-accent" />
+  <text x="345" y="188" class="dg-accent">after the change: under 10 ms</text>
+  <path d="M 580 166 L 580 206" class="dg-line-bad dg-dashed" />
+  <text x="576" y="160" text-anchor="end" class="dg-bad">1,600: load generator fails</text>
+</svg>
+<figcaption>This picture is an example with made-up numbers. Before the change, the p95 crosses the line for too slow, here 300 ms, between 900 and 1,000 page loads a second. So the shop has a limit there: about 900 page loads a second to all three instances together. After the change, the p95 is under 10 ms at 1,000 and at 1,200 page loads a second. At 1,600, the program that sends the load fails, not the shop. So after the change, no limit is found.</figcaption>
+</figure>
+<p>The two curves say two different things:</p>
+<ul>
+  <li><strong>Before the change, the test found a limit.</strong> The p95 crossed the line of 300 ms between 900 and 1,000 page loads a second. Say a page load is two requests. Then the three instances together carried about 1,800 requests a second: about 600 each.</li>
+  <li><p><strong>After the change, the test found no limit.</strong> At 1,200 page loads a second, which is 2,400 requests a second, the shop was still fast. The program that sends the load is called the <strong>load generator</strong>: in Ticket Drop, the tool <code>td</code> (<a href="08-finding-the-bottleneck.html">Part 8</a>). At the next step, 1,600 page loads a second, the load generator itself failed.</p>
+  <p>So 2,400 requests a second is a <strong>lower bound</strong>: the three instances carry at least that much, 800 each. Nobody saw where they stop.</p></li>
+</ul>
+
+<p>Say the estimate from level 1 was 3,000 requests a second. Then the honest claim next to it is: at least 2,400 requests a second are carried. Whether 3,000 are carried is not known.</p>
+<p>The level's NexEd page asks for this comparison: "add what one copy actually carried next to your estimate. How far off were you, and why?" A copy is an instance.</p>
+<p><strong>What one instance carries</strong> can be found in two ways:</p>
+<div class="table-scroll">
+<table>
+  <tr><th>The way</th><th>What it gives</th><th>What it costs</th></tr>
+  <tr><td>Load all three instances through the gateway, and divide by three</td><td>The load as visitors bring it, with the gateway in between</td><td>The number for one instance is worked out, not measured. It holds only if the gateway spreads the requests evenly over the instances (<a href="../01-two-of-everything/index.html">level 1</a>). And the gateway or the database can be full before an instance is</td></tr>
+  <tr><td>Load one instance alone, without the gateway</td><td>One instance, measured directly</td><td>That instance has the database to itself. So three instances together probably carry less than three times its number, because they share one database. And the gateway's graphs stay empty (<a href="08-finding-the-bottleneck.html">Part 8</a>)</td></tr>
+</table>
+</div>
+<p>The example above takes the first way: 1,800 requests a second for three instances are about 600 for one. Which way you take is your choice. Say next to your number which way it was.</p>
+<p>Four more things limit what such a measurement says:</p>
+<ul>
+  <li><p><strong>The load generator can reach its own limit before the shop does.</strong> A connection has a port number at each end. The shop's end is the port of the shop. The load generator's end takes a free port number of its own machine, one for each connection that it opens, and a machine has only a limited number of them.</p>
+  <p>A closed connection does not give its port number back at once. The TCP standard: "When a connection is closed actively, it MUST linger in the TIME-WAIT state for a time 2xMSL" (<a href="https://www.rfc-editor.org/rfc/rfc9293.html">RFC 9293</a>, section 3.6.1). MSL stands for Maximum Segment Lifetime. In plain words: the side that closes a connection must keep it for a while longer.</p>
+  <p>Say the load generator closes each connection after its response. Then each closed connection keeps its port number taken for a while. So a load generator that opens a new connection for each request can use up its port numbers, even when few connections are open at the same moment.</p>
+  <p>When no free port number is left, new connections fail, for example with the message "Can't assign requested address" (<a href="https://man7.org/linux/man-pages/man2/connect.2.html">the Linux manual page of connect</a>, the call with which a program opens a connection, describes the case).</p>
+  <p>Those failures say nothing about the shop.</p></li>
+  <li><p><strong>The rate that the load generator prints is not always the load that the shop carried.</strong> A load generator counts the responses that come back. It probably counts each of them however late it came, because the tool does not know your line for too slow. Take the run before the change at 1,200 page loads a second, in the picture above. Say the load generator prints 2,400 requests a second for it. The p95 of that run was 1.5 s. So the shop did not carry that load: its visitors waited too long.</p>
+  <p>A load counts as carried only when its latency also stays under the line for too slow.</p></li>
+  <li><strong>Only what was sent was measured.</strong> A load test that only reads, such as the event list and a seat map, measures no holds and no payments. If your estimate counts those requests too, the measurement covers only a part of it.</li>
+  <li><p><strong>The numbers belong to one laptop and one moment.</strong> The load generator runs on the same laptop as the shop, and takes processor time from it. And the same load on the same code probably gives another number on another day.</p>
+  <p>So trust the rough size of a number, not its exact digits.</p></li>
+</ul>
+
+<h2>Traps</h2>
+<ul>
+  <li>If two things change between the two runs, such as an index and the size of the pool, the pair of runs proves nothing about either.</li>
+  <li>If the two runs differ in their rate or their length, their numbers cannot be compared.</li>
+  <li>If the system is restarted between the two runs, and Prometheus loses the numbers that it stored (<a href="04-prometheus-and-grafana.html">Part 4</a>), the first run is gone from the graphs. Save its picture and its numbers before the change. The same holds for the last restart that step 5 of the NexEd page asks for, before the check: save the pictures first.</li>
+  <li>If a lower bound is written down as the limit, as in "the shop carries 2,400 requests a second", the claim says more than the test showed.</li>
+</ul>
+
+<dl class="terms">
+  <dt>Before and after</dt>
+  <dd>Two identical load tests with exactly one change between them: the proof that the change helped.</dd>
+  <dt>Throughput</dt>
+  <dd>What a system carries per second, here in requests.</dd>
+  <dt>Lower bound</dt>
+  <dd>A number the real value is not below: "at least 800 requests a second for each instance". The limit itself was not found.</dd>
+  <dt>Load generator</dt>
+  <dd>The program that sends the load. Its own limits can end a measurement first.</dd>
+</dl>
+
+<details>
+  <summary>FAQ (2 questions)</summary>
+  <p><strong>Is a bigger pool ever the right fix?</strong> Seldom. The makers of HikariCP, the pool library in Ticket Drop, advise "a small pool, saturated with threads waiting for connections". A thread that waits is here a request that waits. Their reason: the processor cores of the database can work on only so many queries at the same time. Past that point, "you're going slower by adding more threads, not faster" (<a href="https://github.com/brettwooldridge/HikariCP/wiki/About-Pool-Sizing">About Pool Sizing</a>). Queries also wait for the disk and the network, so the best size lies somewhat above the number of cores.</p>
+  <p>The database also has a limit of its own: by default, Postgres accepts about 100 connections in all. The right size of a pool is found with a load test.</p>
+  <p><strong>Do the later levels come back to these changes?</strong> Yes. A cache is the subject of <a href="../03-cheap-wins-first/index.html">level 3</a>. And more instances come back at level 13, where the shop runs in Kubernetes.</p>
+</details>
+
+<h2>Check yourself</h2>
+<div id="quiz"></div>
+<p>Primary source: <a href="https://github.com/brettwooldridge/HikariCP/wiki/About-Pool-Sizing">HikariCP, About Pool Sizing</a>. It is one short page on why a small pool is the faster one.</p>
+<footer class="lesson-footer">
+  <p>Previous: <a href="09-an-index.html">An index, how a database finds rows</a>. <a href="index.html">All parts of level 2</a>.</p>
+</footer>
+</main>
+<script src="../assets/quiz.js"></script>
+<script>
+renderQuiz('quiz', [
+  {
+    q: 'A developer adds an index and doubles the pool, and the shop gets faster. What does that prove?',
+    options: [
+      'That both changes were needed to end the waiting',
+      'Nothing about either change: only one may have helped',
+      'That the bigger pool was the more important change',
+    ],
+    correct: 1,
+    explain: 'After two changes at once, nobody can tell which one helped, and one of them may even have made it worse. A proof is one change, with exactly the same load before and after.',
+  },
+  {
+    q: 'Which line in an ADR is evidence that a change helped? The numbers after "at" are page loads a second.',
+    options: [
+      'After the change, the p95 was 8 ms at 1,200 page loads',
+      'The p95 was 1.5 s at 1,200, then 8 ms at 400',
+      'The p95 was 1.5 s, then 8 ms, both times at 1,200',
+    ],
+    correct: 2,
+    explain: 'Evidence is the number that showed the problem, read again at the same load after the one change. A number from after the change alone has nothing to compare with: the p95 may have been 8 ms before. And with a third of the load, the p95 would be lower without any change.',
+  },
+  {
+    q: 'After a restart of the whole system, the dashboard shows only the second of two runs. What does that cost the proof?',
+    options: [
+      'Nothing: the second run alone shows the fix',
+      'The before is gone: nothing to compare with',
+      'The after is wrong: it started too cold',
+    ],
+    correct: 1,
+    explain: 'A proof is a pair: the number that showed the problem, and the same number at the same load after the change. A run from after the change alone proves nothing: its number may have been the same before. So save the picture and the numbers of the first run before a restart.',
+  },
+  {
+    q: 'After a change, the p95 at the same load is about the same as before. What has the developer learned?',
+    options: [
+      'Nothing: such a run was wasted time',
+      'The load test must be broken somewhere',
+      'The change did not touch the cause',
+    ],
+    correct: 2,
+    explain: 'A pair of runs with one change between them is a proof in both directions. If the number does not move, the change did not take away what makes the requests slow. That is a finding, and it belongs in the ADR.',
+  },
+  {
+    q: 'After a change, the p95 at the same load falls from 400 ms to 380 ms. What is the sensible next move?',
+    options: [
+      'Call it proven: the number is lower now',
+      'Run both again: runs differ a little anyway',
+      'Undo the change: it has made things worse',
+    ],
+    correct: 1,
+    explain: 'Two runs of the same load never give exactly the same number. A difference this small can come from the laptop and the moment, not from the change. So run both again before you claim anything. The number is not worse, so nothing says that the change did harm.',
+  },
+  {
+    q: 'What does a bigger connection pool cost the database?',
+    options: [
+      'Less memory for each of its many tables',
+      'More queries to run at the same time',
+      'Nothing: a pool is part of the app',
+    ],
+    correct: 1,
+    explain: 'A pool lives in the app, but each of its connections ends in the database. A bigger pool lets more requests work in the database at the same time. Above some size, every query gets slower. Whether the database has room for more work at once, only a load test with the bigger pool shows.',
+  },
+  {
+    q: 'When do more instances help a slow shop?',
+    options: [
+      'When the instances themselves work at their limit',
+      'Always: more instances mean more of every part',
+      'When the database itself works at its limit',
+    ],
+    correct: 0,
+    explain: 'More instances bring more processor time and memory for the app. That helps when the instances themselves work at their limit. More instances add nothing to the parts behind them: they bring more connections to the same database. A database that works at its limit only gets more to do.',
+  },
+  {
+    q: 'A team puts a cache in front of a slow query. What stays as it was?',
+    options: [
+      'The number of queries that reach the database',
+      'The time of each query that still runs',
+      'The freshness of the data that visitors see',
+    ],
+    correct: 1,
+    explain: 'A cache keeps a result and reuses it, so fewer queries reach the database. But every query that the cache cannot serve is as slow as before. And a cache can show old data: that is its own price.',
+  },
+  {
+    q: 'After a fix, three instances carry 2,400 requests a second and stay fast. At the next step, the load generator itself fails. What may you claim?',
+    options: [
+      'At least 2,400: the limit was not found',
+      'Exactly 2,400: the shop failed right after it',
+      'Nothing: a failed step spoils the whole test',
+    ],
+    correct: 0,
+    explain: 'The shop was still fast at 2,400, and the step after it says nothing about the shop. So 2,400 is a lower bound: at least that much, and nobody saw where it stops. A failed step of the load generator does not spoil the steps before it.',
+  },
+  {
+    q: 'Three instances behind a gateway are loaded in two runs. At 1,800 requests a second, the p95 stays under the line for too slow. At 2,400 requests a second, every response comes back, but the p95 is 1.5 seconds. What did one instance carry?',
+    options: [
+      'About 800: a third of what came back',
+      'About 600: a third of what stayed fast',
+      'About 2,400: every instance answers every single request',
+    ],
+    correct: 1,
+    explain: 'A load counts as carried only when its latency stays under the line for too slow. At 2,400 requests a second the visitors waited too long, so that load was not carried, though every response came back. The carried load is 1,800, and the gateway spreads it over the three instances: about 600 each.',
+  },
+  {
+    q: 'A developer loads one instance alone, without the gateway, and finds that it carries 700 requests a second. The developer concludes that three instances carry 2,100. What is wrong with that?',
+    options: [
+      'Nothing: three equal instances carry three times as much',
+      'They share one database, so it may be less',
+      'A gateway halves what every instance behind it carries',
+    ],
+    correct: 1,
+    explain: 'An instance that is loaded alone has the database to itself. Three instances together share that one database, so together they probably carry less than three times the number of one. To know what the three carry, load all three through the gateway. No rule says that a gateway halves a load.',
+  },
+  {
+    q: 'At a high load, a load test reports thousands of failed connections with "Can\'t assign requested address". What do these failures say about the shop?',
+    options: [
+      'Its gateway refuses new connections under load',
+      'Its database has run out of connections',
+      'Nothing: the generator ran out of ports',
+    ],
+    correct: 2,
+    explain: 'Each connection that the load generator opens needs a free port number on its own machine. When none is left, new connections fail before they reach the shop. So these failures come from the machine of the load generator, and say nothing about the shop.',
+  },
+  {
+    q: 'An estimate says that a sale brings 3,000 requests a second: reads, holds and payments. A load test of reads shows that the shop carries at least 2,400 reads a second. A developer writes: "the shop carries 80% of the sale". What is wrong with that?',
+    options: [
+      'The test sent no holds and no payments',
+      'The test should have run for much longer',
+      'The percentage must be worked out per instance',
+    ],
+    correct: 0,
+    explain: 'Only what was sent was measured. A hold or a payment does other work than a read, and no run measured how many of those the shop carries. So the 2,400 covers only the reads in the estimate, and says nothing about the rest.',
+  },
+  {
+    q: 'On one laptop, a run gives a p95 of 20 ms. A week later, the same load on the same code gives 35 ms. What is the sensible reading?',
+    options: [
+      'The code got much slower during that week',
+      'One of the two runs was done wrong',
+      'Both say: fast, a few tens of milliseconds',
+    ],
+    correct: 2,
+    explain: 'The numbers of a run belong to one laptop and one moment. The load generator and other programs share the processors with the shop. So trust the rough size of a number, not its exact digits. Nothing here says that the code changed, or that one of the runs was done wrong.',
+  },
+  {
+    q: 'The makers of a pool library advise a small pool. What is their reason?',
+    options: [
+      'Past some size, more queries make all slower',
+      'A big pool uses up all the memory',
+      'The database accepts at most ten connections anyway',
+    ],
+    correct: 0,
+    explain: 'The processor cores of the database can work on only so many queries at the same time. Past that point, "you\'re going slower by adding more threads, not faster". So a bigger pool is seldom the right fix. The right size is found with a load test. Their reason is not memory. And ten is the default of the pool, not a limit of the database: Postgres accepts about 100 connections by default.',
+  },
+]);
+</script>
+</body>
+</html>

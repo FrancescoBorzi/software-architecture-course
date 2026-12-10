@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>How stale each response may be: Cheap Wins First, level 3</title>
+<link rel="stylesheet" href="../assets/style.css">
+<link rel="stylesheet" href="../assets/diagrams.css">
+</head>
+<body>
+<main>
+<header class="lesson-header">
+  <p class="kicker">Level 3, Cheap Wins First &middot; part 10 of 12 &middot; about 10 minutes</p>
+  <h1>How stale each response may be</h1>
+</header>
+<p class="steps" data-steps="6">You need this for: step 6 of level 3.</p>
+
+<h2>The problem: every fix shows somebody an old response</h2>
+<p>The caches and the replica have the same price: somebody sees a response that is a little old. Developers call such a response stale.</p>
+<p>For a seat map, a stale response costs a click: Bob sees seat 12 as free, clicks it, and reads "someone else has this seat". For "My tickets" it would cost trust: Anna paid, and her ticket is not there.</p>
+<p>So one rule for every response does not fit. Somebody has to decide, for each response, how old it may be.</p>
+
+<h2>The idea: a staleness budget for each response</h2>
+<p>A <strong>staleness budget</strong> is that decision, written down: for each response, how old it may be, and who is harmed when it is old.</p>
+<p>Here is a staleness budget for another app, a web shop. Its numbers are examples:</p>
+<div class="table-scroll">
+<table>
+  <tr><th>Response</th><th>May be old by</th><th>Who is harmed when it is old</th></tr>
+  <tr><td>The list of product categories</td><td>1 hour</td><td>Nobody: a new category shows up a little later</td></tr>
+  <tr><td>A product page, with "3 left in stock"</td><td>10 seconds, plus the replica's lag</td><td>A visitor who orders the last one and reads "sold out": one click lost</td></tr>
+  <tr><td>My orders, right after I placed one</td><td>Never</td><td>Me, if it were old: I paid, and my order is not there</td></tr>
+  <tr><td>Placing an order, paying</td><td>Never</td><td>Two buyers, if it were old: both would get the last one. So the primary decides</td></tr>
+</table>
+</div>
+
+<h2>How old a response can get</h2>
+<p>How old can the seat map be when Bob sees it? A response can pass the replica, the app's cache and the gateway's cache, and each of them can add its own delay. So the age that a response can reach is a sum: one delay for each place that it passes. The number in the staleness budget has to cover that whole sum.</p>
+<p>Follow the sale of seat 12 to Bob's screen. In this example, the app's cache and the gateway's cache each keep a response for 5 seconds:</p>
+<figure class="diagram">
+<svg viewBox="0 0 640 146" role="img" aria-labelledby="d6-title">
+  <title id="d6-title">A time line from the moment seat 12 is sold on the primary to the moment Bob still sees it as free. First the replica's lag, then up to 5 seconds in the app's cache, then up to 5 seconds in the gateway's cache. Together: about 10 seconds, plus the lag.</title>
+  <defs>
+    <marker id="d6-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" class="dg-arrow" />
+    </marker>
+  </defs>
+  <text x="10" y="20" class="dg-label">Seat 12 is sold on the primary</text>
+  <text x="630" y="20" text-anchor="end" class="dg-label">Bob still sees it as free</text>
+  <rect x="10" y="36" width="110" height="52" rx="2" class="dg-soft" />
+  <text x="65" y="59" text-anchor="middle" class="dg-text">the replica</text>
+  <text x="65" y="77" text-anchor="middle" class="dg-muted">its lag</text>
+  <rect x="120" y="36" width="255" height="52" rx="2" class="dg-box" />
+  <text x="247" y="59" text-anchor="middle" class="dg-text">the app's cache</text>
+  <text x="247" y="77" text-anchor="middle" class="dg-muted">up to 5 s</text>
+  <rect x="375" y="36" width="255" height="52" rx="2" class="dg-box" />
+  <text x="502" y="59" text-anchor="middle" class="dg-text">the gateway's cache</text>
+  <text x="502" y="77" text-anchor="middle" class="dg-muted">up to 5 s</text>
+  <path d="M 12 108 L 628 108" class="dg-line" marker-start="url(#d6-arrow)" marker-end="url(#d6-arrow)" />
+  <text x="320" y="132" text-anchor="middle" class="dg-label">about 10 seconds, plus the lag</text>
+</svg>
+<figcaption>Seat 12 is sold on the primary, and the replica gets that change a moment later. The app's cache may have read the old map just before the replica got the change, and can keep it for up to 5 seconds. The gateway may fetch that old map at the last moment and keep it for up to 5 more. So Bob can see seat 12 as free for about 10 seconds, plus the replica's lag.</figcaption>
+</figure>
+<p>Those 5 seconds are the lifetime of a response in each cache. <a href="02-when-a-cache-forgets.html">Part 2</a> calls that lifetime a TTL, short for time to live.</p>
+<p>And the browser? If the response comes through the cache filter of Spring Cloud Gateway, the browser's time does not add to the sum.</p>
+<p>The header value <code>max-age</code> says how long a browser may reuse a response (<a href="05-http-caching.html">Part 5</a>). The filter sets it to the seconds that the gateway's kept response still has left. So the browser's time ends together with the gateway's (Spring Cloud Gateway's documentation, version 5.1, read in December 2026).</p>
+
+<h2>The choices</h2>
+<ul>
+  <li><p><strong>One rule or several.</strong> The level's NexEd page sets the event list and the seat map apart. It calls a list of concerts that is a minute behind "harmless". A seat that is shown as free but is taken "costs somebody a click and an apology".</p>
+  <p>There is also a reason to give both the same lifetime. Ticket Drop's event list shows how many seats are free. So each seat that is taken changes the list too. If the list lived longer than the seat map, the list could still count a seat as free that the map already shows as taken.</p></li>
+  <li><strong>How long.</strong> With a longer lifetime, fewer reads reach the database. But a sold seat then looks free for longer.</li>
+  <li><p><strong>"Never" is for decisions, and for your own change.</strong> A response that decides may never be old. The hold and the payment ask the primary. So a stale map costs a click, and it cannot give one seat to two buyers.</p>
+  <p>A response that only shows may be old. There is one exception: a response that shows somebody their own change, right after they made it (<a href="09-read-your-writes.html">Part 9</a>).</p></li>
+</ul>
+
+<h2>Traps</h2>
+<ul>
+  <li>If a staleness budget counts only one place, it comes out too low. "Our TTL is 5 seconds, so a response is at most 5 seconds old" is such a count. Each cache on the way adds its own time, and the replica's lag comes on top.</li>
+  <li>If a row of the staleness budget has no number, or no person, as in "the seat map may be a bit old", the decision is still open. A good row says how old, and who is harmed.</li>
+</ul>
+
+<dl class="terms">
+  <dt>Staleness budget</dt>
+  <dd>How old a response may be before it hurts someone, decided per response. It sets the TTLs and which reads may use the replica.</dd>
+</dl>
+
+<h2>Check yourself</h2>
+<div id="quiz"></div>
+<p>Primary source: <a href="https://www.allthingsdistributed.com/2008/12/eventually_consistent.html">Werner Vogels, Eventually Consistent, Revisited</a>. Read what it calls the inconsistency window: the time in which a reader can still get the old value.</p>
+
+<hr>
+<footer class="lesson-footer">
+  <p>Previous: <a href="09-read-your-writes.html">Read-your-writes, the buyer sees their own seat</a>. Next: <a href="11-seeing-it-work.html">Seeing it work, with hit ratio, replication lag, before and after</a>. <a href="index.html">All parts of level 3</a>.</p>
+</footer>
+</main>
+<script src="../assets/quiz.js"></script>
+<script>
+renderQuiz('quiz', [
+{
+    q: 'Say the app\'s cache keeps the seat map for 5 seconds, and so does the gateway\'s cache. How old can the map on Bob\'s screen be?',
+    options: [
+      'At most 5 seconds: the two lifetimes overlap',
+      'About 10 seconds, plus the replica\'s own lag',
+      'About 5 seconds: only the last cache counts',
+    ],
+    correct: 1,
+    explain: 'The times add up. The app\'s cache may keep an old map for 5 seconds, and the gateway may fetch that map at the last moment and keep it for 5 more. The replica\'s lag comes on top.',
+  },
+  {
+    q: 'Which of these is a complete row of a staleness budget?',
+    options: [
+      'Seat map: a TTL of 10 seconds in each cache',
+      'Seat map: a little old; nobody is harmed very much',
+      'Seat map: 10 seconds old; a visitor loses a click',
+    ],
+    correct: 2,
+    explain: 'A row says how old the response may be, as a number, and who is harmed when it is that old. "A little old" has no number, so the decision is still open. A TTL per cache is a setting, not the decision: with two caches on the way, the map can be older than 10 seconds, and the row names nobody who is harmed.',
+  },
+  {
+    q: 'A bank\'s staleness budget says: the list of a customer\'s transfers only shows something, so it may be 30 seconds old. A customer sends a transfer and opens the list at once. What does that rule cost?',
+    options: [
+      'Trust: the transfer she just sent is missing',
+      'Money: the bank then sends the transfer twice',
+      'Nothing: a list that only shows can wait',
+    ],
+    correct: 0,
+    explain: 'A response that only shows may be old, with one exception: when it shows somebody their own change, right after they made it. The customer just sent a transfer, and the list does not have it. No money moves twice: the transfer itself was decided on the primary. But she now doubts that it worked.',
+  },
+  {
+    q: 'Ticket Drop\'s event list shows how many seats of each event are free. Say a team lets the list live for 1 minute and the seat map for 5 seconds. What can a visitor then see?',
+    options: [
+      'The map shows seats that the list never had',
+      'Nothing odd: a concert list changes once a week',
+      'The list counts seats that the map shows taken',
+    ],
+    correct: 2,
+    explain: 'Each seat that is taken changes the event list too, because the list counts the free seats. With a longer lifetime for the list, the list still counts a seat as free that the seat map already shows as taken. So "one rule or several" is a real choice: the list of concerts itself changes rarely, but its count of free seats changes with every hold.',
+  },
+  {
+    q: 'A browser gets the seat map through the cache filter of Spring Cloud Gateway. Does the browser\'s own max-age add to the age that the map can reach?',
+    options: [
+      'Yes: the browser adds its full lifetime again',
+      'No: its time ends together with the gateway\'s',
+      'No: a browser never keeps a seat map',
+    ],
+    correct: 1,
+    explain: 'The filter sets max-age to the seconds that the gateway\'s kept response still has left. So a browser that gets the response late may reuse it only for the rest of the gateway\'s time. The browser does keep the map for those seconds: that is why Part 9 has to get past it.',
+  },
+  {
+    q: 'A team decides that its seat map may be 10 seconds old at most. The app\'s cache and the gateway\'s cache are both on the way. What follows for their lifetimes?',
+    options: [
+      'Together, with the lag, they stay under 10 seconds',
+      'Each one may keep a response for 10 seconds',
+      'The longer of the two may be 10 seconds',
+    ],
+    correct: 0,
+    explain: 'The age of a response is a sum: one delay for each place that it passes. So the budget is spent over both caches and the replica\'s lag together. With 10 seconds in each cache, a map could be about 20 seconds old. And the two lifetimes do not overlap: the gateway may fetch a map at the last moment of the app\'s cache.',
+  },
+]);
+</script>
+</body>
+</html>

@@ -1,0 +1,248 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Caching in Spring, with @Cacheable and its proxy: Cheap Wins First, level 3</title>
+<link rel="stylesheet" href="../assets/style.css">
+<link rel="stylesheet" href="../assets/diagrams.css">
+</head>
+<body>
+<main>
+<header class="lesson-header">
+  <p class="kicker">Level 3, Cheap Wins First &middot; part 4 of 12 &middot; about 15 minutes</p>
+  <h1>Caching in Spring, with @Cacheable and its proxy</h1>
+</header>
+<p class="steps" data-steps="2">You need this for: step 2 of level 3.</p>
+
+<h2>The problem: three steps of cache-aside around every read</h2>
+<p>Cache-aside takes three steps: look in the cache, read the database on a miss, store the result (<a href="01-a-cache-in-the-app.html">Part 1</a>). By hand, a developer writes those three steps around the SQL of every method that reads something worth keeping.</p>
+
+<h2>The idea: an annotation does cache-aside</h2>
+<p>In a Spring app, one annotation on a method does the three steps. Take a web shop, as another example. One of its methods reads the page of a product:</p>
+<pre><code><mark>@Cacheable(cacheNames = "products", key = "#productId")</mark>
+public Product product(long productId) {
+    return readFromDatabase(productId);   <span class="cm">// the method with the SQL</span>
+}</code></pre>
+<ul>
+  <li><code>@Cacheable</code>: a Spring annotation. Before this method runs, Spring looks in a cache. On a hit, the method does not run. On a miss, the method runs, and Spring stores what it returns.</li>
+  <li><code>cacheNames = "products"</code>: the cache to look in. Another kind of result, such as the shop's list of categories, can have a cache of its own.</li>
+  <li><code>key = "#productId"</code>: the entry's key. The <code>#</code> points to the method's argument by its name, <code>productId</code>. So each product gets its own entry.</li>
+</ul>
+<p>If the annotation has no <code>key</code>, Spring builds the key from the method's arguments. A method with one argument gets that argument as its key. So here, <code>key</code> only writes down the key that Spring would build anyway.</p>
+<p>A method with no arguments gets one fixed key, so its cache holds one entry (<a href="https://docs.spring.io/spring-framework/reference/integration/cache/annotations.html">Spring reference</a>). That fits a method that reads one list for everybody, such as the categories.</p>
+<p>In PHP, Laravel's <code>Cache::remember()</code> does cache-aside in one call: it returns the entry, or runs your function and stores what the function returns (<a href="https://laravel.com/docs/12.x/cache">Laravel docs</a>).</p>
+
+<h2>How it works: a proxy in front of the object</h2>
+<p>How can an annotation run code before a method? When the app starts, Spring creates the app's objects. If a method of a class has a cache annotation, Spring puts a <strong>proxy</strong> in front of the object of that class. The proxy is a stand-in object with the same methods as the real object. For <code>@Cacheable</code>, the proxy looks in the cache, and calls the real method only on a miss.</p>
+<p>Say the web shop's method <code>product()</code> is in a class of its own, here called <code>ProductReader</code>. The controller, <code>ShopController</code>, calls it:</p>
+<figure class="diagram">
+<svg viewBox="0 0 640 180" role="img" aria-labelledby="c4-title">
+  <title id="c4-title">ShopController, another class, calls the proxy that Spring put in front of ProductReader. The proxy looks in the cache first and calls the real method product of ProductReader only on a miss. A call from inside ProductReader, this.product(productId), goes straight to the real method: it skips the proxy, nothing is cached, and no error says so.</title>
+  <defs>
+    <marker id="c4-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" class="dg-arrow" />
+    </marker>
+    <marker id="c4-arrow-bad" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" class="dg-arrow-bad" />
+    </marker>
+  </defs>
+  <rect x="10" y="30" width="150" height="66" rx="4" class="dg-box" />
+  <text x="85" y="58" text-anchor="middle" class="dg-label">ShopController</text>
+  <text x="85" y="77" text-anchor="middle" class="dg-muted">another class</text>
+  <path d="M 160 63 L 198 63" class="dg-line" marker-end="url(#c4-arrow)" />
+
+  <rect x="200" y="30" width="180" height="66" rx="4" class="dg-core" />
+  <text x="290" y="58" text-anchor="middle" class="dg-label">The proxy</text>
+  <text x="290" y="77" text-anchor="middle" class="dg-text">looks in the cache first</text>
+  <path d="M 380 63 L 448 63" class="dg-line" marker-end="url(#c4-arrow)" />
+  <text x="414" y="54" text-anchor="middle" class="dg-muted">on a miss</text>
+
+  <rect x="450" y="30" width="180" height="66" rx="4" class="dg-box" />
+  <text x="540" y="58" text-anchor="middle" class="dg-label">ProductReader</text>
+  <text x="540" y="77" text-anchor="middle" class="dg-muted">the real method product()</text>
+
+  <path d="M 600 96 L 600 126 L 500 126 L 500 99" class="dg-line-bad" marker-end="url(#c4-arrow-bad)" />
+  <text x="630" y="148" text-anchor="end" class="dg-bad">a call from inside the class: this.product(productId)</text>
+  <text x="630" y="166" text-anchor="end" class="dg-muted">It skips the proxy: nothing is cached, and no error says so.</text>
+
+  <text x="10" y="122" class="dg-good">a call from another class</text>
+  <text x="10" y="140" class="dg-muted">It passes the proxy, so it is cached.</text>
+</svg>
+<figcaption>Spring puts a proxy in front of <code>ProductReader</code>. A call from <code>ShopController</code> to <code>ProductReader</code> passes that proxy. The proxy looks in the cache, and calls the real method only on a miss. A call that <code>ProductReader</code> makes to its own method goes straight to the real method. It skips the proxy, so nothing is cached.</figcaption>
+</figure>
+<p>Why the difference? <code>ShopController</code> gets its <code>ProductReader</code> from Spring, through its constructor. What Spring passes is the proxy, not the real object. Inside <code>ProductReader</code>, <code>this</code> is the real object. So a call like <code>this.product(productId)</code> never meets the proxy.</p>
+<p>Spring's reference says the same for all its cache annotations: "Local calls within the same class cannot get intercepted that way." So a cached method must be called from another class.</p>
+
+<h2>What else caching needs</h2>
+<p>The annotation <code>@Cacheable</code> alone does nothing. A Spring app needs two more things to switch caching on, and a third for a TTL. The file <code>pom.xml</code> lists the app's libraries, as <code>package.json</code> does. Two of the three go into that file:</p>
+<ul>
+  <li><strong><code>@EnableCaching</code></strong> on one class of the app. It switches Spring's cache annotations on.</li>
+  <li><p><strong><code>spring-boot-starter-cache</code></strong> in <code>pom.xml</code>: a Spring Boot starter, one dependency that adds "basic caching dependencies". The starter is not a cache itself. It finds the cache library in <code>pom.xml</code> and makes Spring's cache manager for it (<a href="https://docs.spring.io/spring-boot/4.0/reference/io/caching.html">Spring Boot 4.0's documentation</a>, read in December 2026).</p>
+  <p>The cache manager finds each cache by its name (<a href="02-when-a-cache-forgets.html">Part 2</a>), and the cache annotations reach their caches through it.</p></li>
+  <li><strong>A cache library</strong> in <code>pom.xml</code>, such as Caffeine. It decides where the entries live: in the app's memory or on a server of its own (<a href="03-where-the-cache-lives.html">Part 3</a>). It also decides how long each entry stays. The annotations stay the same, whichever cache library the app uses.</li>
+</ul>
+<div class="table-scroll">
+<table>
+  <tr><th></th><th>Local: Caffeine</th><th>Shared: Redis</th></tr>
+  <tr><td>The cache library in <code>pom.xml</code></td><td><code>caffeine</code></td><td><code>spring-boot-starter-data-redis</code></td></tr>
+  <tr><td>The TTL, in the app's settings</td><td><code>expireAfterWrite</code>, in the line below</td><td><code>spring.cache.redis.time-to-live</code></td></tr>
+  <tr><td>What else it needs</td><td>Nothing</td><td>A Redis server that runs, and its address in the settings</td></tr>
+</table>
+</div>
+<p>For Caffeine, one line of the app's settings file, <code>application.properties</code>, holds the TTL. The two numbers in it are examples:</p>
+<pre><code>spring.cache.caffeine.spec=maximumSize=1000,<mark>expireAfterWrite=5s</mark></code></pre>
+<ul>
+  <li><code>expireAfterWrite=5s</code>: the TTL. Caffeine removes an entry 5 seconds after it was stored.</li>
+  <li><code>maximumSize=1000</code>: at most 1,000 entries. Above that, Caffeine removes entries "that have not been used recently or very often" (<a href="https://github.com/ben-manes/caffeine/wiki/Eviction">Caffeine's wiki</a>).</li>
+</ul>
+
+<h2>Removing an entry in Spring</h2>
+<p>Invalidation (<a href="02-when-a-cache-forgets.html">Part 2</a>) has two forms in Spring:</p>
+<ul>
+  <li><p><strong>The annotation <code>@CacheEvict</code></strong>, on the method that changes the data. Its <code>key</code> works as in <code>@Cacheable</code>. Say a method of the web shop takes the product's id and has <code>@CacheEvict(cacheNames = "products", key = "#productId")</code>. Then Spring removes that product's entry. With <code>allEntries = true</code>, Spring removes every entry of the cache instead.</p>
+  <p>Spring removes the entry only after the method has returned. If the method throws an exception, Spring removes nothing (Spring reference).</p></li>
+  <li><strong>A call in the code.</strong> The code asks Spring's cache manager for a cache by its name and removes an entry, as <code>cacheManager.getCache("products").evict(productId)</code> does in <a href="02-when-a-cache-forgets.html">Part 2</a>.</li>
+</ul>
+
+<h2>The other way: a cache class of your own</h2>
+<p>An app can also do cache-aside without annotations, in a class of its own. That class holds the cache as a field, for example a Caffeine cache that is built with its TTL. One method of the class returns the entry on a hit, and on a miss reads the database and stores the result. A second method removes an entry, and the code that changes the data calls it.</p>
+<div class="table-scroll">
+<table>
+  <tr><th></th><th><code>@Cacheable</code></th><th>A cache class of your own</th></tr>
+  <tr><td>Code to write and test</td><td>One annotation on each method</td><td>The class itself</td></tr>
+  <tr><td>A call from the same class</td><td>Skips the proxy, so it is not cached</td><td>Is cached: there is no proxy</td></tr>
+  <tr><td>From a local to a shared cache</td><td>Another library and other settings. With Spring's default settings, the class of the cached objects must also implement Java's <code>Serializable</code>, so that those objects can be turned into bytes for Redis. The default serializer for values is <code>JdkSerializationRedisSerializer</code>, Java's own (<a href="https://docs.spring.io/spring-data/redis/docs/current/api/org/springframework/data/redis/cache/RedisCacheConfiguration.html">Spring Data Redis's javadoc</a>)</td><td>Its cache code is probably written again for Redis, because that code calls the cache library directly</td></tr>
+</table>
+</div>
+<p>Neither way is better in general.</p>
+
+<h2>Traps</h2>
+<ul>
+  <li>If <code>@Cacheable</code> or <code>@CacheEvict</code> stands on a method that only its own class calls, those calls skip Spring's proxy. Then nothing fails, and nothing is cached or removed.</li>
+  <li>If <code>@EnableCaching</code> is missing, the app starts and Spring ignores every cache annotation. No error says so.</li>
+  <li>If <code>pom.xml</code> gets <code>spring-boot-starter-cache</code> and no cache library, Spring Boot keeps the entries in plain maps in memory (<a href="https://docs.spring.io/spring-boot/4.0/reference/io/caching.html">Spring Boot docs</a>). Such a map never removes an entry by itself, so there is no TTL (<a href="https://docs.spring.io/spring-framework/reference/integration/cache/store-configuration.html">Spring reference</a>).</li>
+  <li>If the TTL is set with <code>expireAfterAccess</code> in place of <code>expireAfterWrite</code>, a result that is read at least every 5 seconds never expires. With <code>expireAfterAccess</code>, the 5 seconds start again at every read (Caffeine's wiki). And Spring Boot's own example of that settings line uses <code>expireAfterAccess</code>.</li>
+</ul>
+
+<dl class="terms">
+  <dt><code>@Cacheable</code></dt>
+  <dd>Spring's annotation that puts a cache in front of a method. On a hit the method does not run. On a miss it runs, and Spring stores what it returns.</dd>
+  <dt>Proxy</dt>
+  <dd>A stand-in object that Spring puts in front of an object, with the same methods. It runs extra code around a call, such as a cache lookup. Only calls from another class pass it.</dd>
+</dl>
+
+<details>
+  <summary>FAQ (3 questions)</summary>
+  <p><strong>Does <code>@Cacheable</code> work on a method of a controller?</strong> On the method that handles a request, it should: Spring itself calls that method, so the call comes from outside the class and passes the proxy. But a helper method with <code>@Cacheable</code>, which the same controller calls, is not cached: that is a local call within the same class.</p>
+  <p><strong>Can a call from the same class be cached after all?</strong> Yes, but it is rarely worth it. Spring's reference names another mode for the cache annotations, <code>aspectj</code>, that needs no proxy. The <code>aspectj</code> mode changes the compiled class itself, so that every call passes the cache's code.</p>
+  <p>The <code>aspectj</code> mode needs what Spring's reference calls "compile-time or load-time weaving". That takes more set-up in the build. So the simpler fix is to move the method to another class.</p>
+  <p><strong>Does this proxy come back later in the course?</strong> Yes. Spring's annotation <code>@Transactional</code> works through the same kind of proxy, with the same trap: a call from the same class starts no transaction. The lesson of level 4 explains that annotation.</p>
+</details>
+
+<h2>Check yourself</h2>
+<div id="quiz"></div>
+<p>Primary source: <a href="https://docs.spring.io/spring-framework/reference/integration/cache/annotations.html">Spring Framework reference, Declarative Annotation-based Caching</a>. Read the part on <code>@Cacheable</code>, and the note on proxy mode.</p>
+
+<hr>
+<footer class="lesson-footer">
+  <p>Previous: <a href="03-where-the-cache-lives.html">Where the cache lives, local or shared</a>. Next: <a href="05-http-caching.html">HTTP caching, who may keep a response</a>. <a href="index.html">All parts of level 3</a>.</p>
+</footer>
+</main>
+<script src="../assets/quiz.js"></script>
+<script>
+renderQuiz('quiz', [
+{
+    q: 'A method changePrice(long productId, int price) has @CacheEvict(cacheNames = "products", key = "#productId"). Another class calls it, and it returns. What does Spring remove?',
+    options: [
+      'Every single entry of the cache named products',
+      'The entry of that product, and no other',
+      'Nothing: it removes only when allEntries is set',
+    ],
+    correct: 1,
+    explain: 'The key works as in @Cacheable: #productId points to the method\'s argument. So Spring removes the one entry with that product\'s id. With allEntries = true, Spring removes every entry of the cache instead.',
+  },
+  {
+    q: 'A method with @Cacheable has no arguments, and the annotation names no key. How many entries does its cache hold?',
+    options: [
+      'None: without a key, nothing can be stored',
+      'One per request: each call gets its own',
+      'One: Spring uses one fixed key for it',
+    ],
+    correct: 2,
+    explain: 'Without a key in the annotation, Spring builds the key from the method\'s arguments. A method with no arguments gets one fixed key, so every call finds the same entry. That fits a result that is the same for everybody.',
+  },
+  {
+    q: 'A developer puts @Cacheable on a method that reads the database, and calls it from another method of the same class. What happens?',
+    options: [
+      'The database is read every time, with no error',
+      'The app refuses to start, and names the method',
+      'The result is cached, but under a wrong key',
+    ],
+    correct: 0,
+    explain: 'Spring\'s cache lookup runs in a proxy in front of the object. A call from another method of the same object does not pass the proxy, so the method reads the database every time. If another class calls the same method, the call passes the proxy, and the result is cached.',
+  },
+  {
+    q: 'A developer adds @Cacheable to three methods and forgets @EnableCaching. What does the app do?',
+    options: [
+      'It stops at start, and names the methods',
+      'It starts, and caches with Spring\'s default settings',
+      'It starts, and caches nothing, without any error',
+    ],
+    correct: 2,
+    explain: '@EnableCaching switches Spring\'s cache annotations on. Without it, the app starts and Spring ignores every cache annotation. No error says so. Only a look at the database\'s load, or at a cache metric, shows that nothing is cached.',
+  },
+  {
+    q: 'A cache is set to remove an entry 5 seconds after its last read, not 5 seconds after it was stored. A result is read every second. When does its entry leave the cache?',
+    options: [
+      'After 5 seconds, counted from its first read',
+      'Never, as long as the reads go on',
+      'After each read, so that every read misses',
+    ],
+    correct: 1,
+    explain: 'That is expireAfterAccess: the 5 seconds start again at every read. A result that is read every second never gets 5 quiet seconds, so it never expires and can stay stale without end. A TTL needs expireAfterWrite: 5 seconds after storing, whatever the reads do.',
+  },
+  {
+    q: 'An app has spring-boot-starter-cache and no cache library. A developer expects each entry to leave after a few seconds. What happens to an entry?',
+    options: [
+      'It stays: a plain map removes nothing itself',
+      'It leaves after Spring\'s default of 60 seconds',
+      'It is never stored: the starter caches nothing',
+    ],
+    correct: 0,
+    explain: 'Without a cache library, Spring Boot keeps the entries in plain maps in memory. Such a map never removes an entry by itself, so there is no TTL. The entries are stored and found, which makes the cache look fine. They only never leave.',
+  },
+  {
+    q: 'What does a cache class of your own give that @Cacheable does not?',
+    options: [
+      'A move to Redis by settings, with no code change',
+      'A cache that works for calls from the same class',
+      'A TTL in the settings file, away from the code',
+    ],
+    correct: 1,
+    explain: 'A cache class of your own has no proxy, so every call to it is cached, a call from the same class too. With @Cacheable, the TTL is already a setting. And with @Cacheable, a move to Redis takes another library, other settings and Serializable classes. A class of your own is probably even written again.',
+  },
+  {
+    q: 'A class has a method with @CacheEvict. Only another method of that same class calls it. A price changes. What happens to the cache entry?',
+    options: [
+      'It is removed, as with any other call',
+      'The app stops, because the proxy is missing',
+      'It stays: the call never passes the proxy',
+    ],
+    correct: 2,
+    explain: '@CacheEvict works through the same proxy as @Cacheable. A call from inside the class goes straight to the real method and skips the proxy. So nothing fails, and nothing is removed: the cache keeps the old price until its TTL ends it, if it has one.',
+  },
+  {
+    q: 'A team\'s app uses @Cacheable with Caffeine. The team moves to a shared cache in Redis. What stays as it is?',
+    options: [
+      'The cache annotations on all the methods',
+      'The cache library and its TTL setting',
+      'The classes of the objects it caches',
+    ],
+    correct: 0,
+    explain: 'The annotations stay the same, whichever cache library the app uses. The library changes, and with it the settings: a Redis server with its address, and a TTL in another setting. With Spring\'s default settings, the classes of the cached objects change too: they must implement Serializable.',
+  },
+]);
+</script>
+</body>
+</html>

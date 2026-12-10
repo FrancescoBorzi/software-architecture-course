@@ -1,0 +1,185 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The four golden signals, what to look at first: Why Is It Slow?, level 2</title>
+<link rel="stylesheet" href="../assets/style.css">
+<link rel="stylesheet" href="../assets/diagrams.css">
+</head>
+<body>
+<main>
+<header class="lesson-header">
+  <p class="kicker">Level 2, Why Is It Slow? &middot; part 2 of 10 &middot; about 10 minutes</p>
+  <h1>The four golden signals, what to look at first</h1>
+</header>
+<p class="steps" data-steps="1 2">You need this for: steps 1 and 2 of level 2.</p>
+
+
+<h2>The problem: hundreds of numbers, and no idea which ones matter</h2>
+<p>An app that counts its own work shows a lot of numbers (<a href="01-metrics.html">Part 1</a>). Its metrics URL prints one line of text for each count: one for each endpoint and status code, and more for memory, CPU and connections. Together that is probably hundreds of lines. Which of these lines say whether the shop is healthy?</p>
+<p>If a team has no short list of what to watch, it draws what is easy to draw, such as CPU and memory. Then its graphs can look calm while visitors wait.</p>
+
+<h2>The idea: four questions about any system that people use</h2>
+<p>Google's book on running big systems, Site Reliability Engineering, gives the short list. "The four golden signals of monitoring are latency, traffic, errors, and saturation." And: "If you can only measure four metrics of your user-facing system, focus on these four" (<a href="https://sre.google/sre-book/monitoring-distributed-systems/">chapter 6</a>). These are the <strong>four golden signals</strong>.</p>
+<p>The level's NexEd page asks them as four questions. The table below also names the kind of metric behind each: a counter is a number that only goes up, and a gauge is a number that goes up and down (<a href="01-metrics.html">Part 1</a>).</p>
+<div class="table-scroll">
+<table>
+  <tr><th>Signal</th><th>The question</th><th>In Ticket Drop</th><th>Kind of metric</th></tr>
+  <tr><td>Traffic</td><td>How much is asked of the shop?</td><td>Requests per second</td><td>A counter, read as its growth per second</td></tr>
+  <tr><td>Latency</td><td>How long does a request take?</td><td>The time from a request coming in to its response going out</td><td>A histogram: for a number of fixed time limits, how many requests finished within each (<a href="03-percentiles-and-buckets.html">Part 3</a>)</td></tr>
+  <tr><td>Errors</td><td>How many requests fail?</td><td>Failed responses per second (which responses count: below)</td><td>A counter, read as its growth per second</td></tr>
+  <tr><td>Saturation</td><td>How close is something to running out?</td><td>Database connections in use, CPU, memory (<a href="06-saturation.html">Part 6</a>)</td><td>A gauge</td></tr>
+</table>
+</div>
+<p>Read the four together, never one alone. The sketch shows why.</p>
+<figure class="diagram">
+<svg viewBox="0 0 640 282" role="img" aria-labelledby="d1-title">
+  <title id="d1-title">An example from a web shop: a sketch of the four golden signals during one load test. Traffic rises when the load starts and stays steady at about 400 requests a second until the load ends. Latency climbs during the load and its p95 passes a line at 300 ms. Errors stay flat at zero. Saturation: the CPU of an instance rises to its maximum of 100% and stays there until the load ends.</title>
+  <text x="20" y="44" class="dg-label">Traffic</text>
+  <text x="20" y="60" class="dg-muted">requests a second</text>
+  <line x1="140" y1="66" x2="610" y2="66" class="dg-lifeline" />
+  <polyline points="140,64 230,64 250,34 480,34 500,64 610,64" class="dg-line" />
+  <text x="365" y="52" text-anchor="middle" class="dg-text">steady, about 400</text>
+
+  <text x="20" y="108" class="dg-label">Latency</text>
+  <text x="20" y="124" class="dg-muted">p95</text>
+  <line x1="140" y1="130" x2="610" y2="130" class="dg-lifeline" />
+  <line x1="140" y1="100" x2="610" y2="100" class="dg-line-bad dg-dashed" />
+  <text x="606" y="94" text-anchor="end" class="dg-bad">300 ms</text>
+  <polyline points="140,128 230,128 300,114 380,96 480,88 500,128 610,128" class="dg-line-bad" />
+  <text x="430" y="82" text-anchor="middle" class="dg-bad">over the line</text>
+
+  <text x="20" y="166" class="dg-label">Errors</text>
+  <text x="20" y="182" class="dg-muted">errors a second</text>
+  <line x1="140" y1="186" x2="610" y2="186" class="dg-line" />
+  <text x="365" y="176" text-anchor="middle" class="dg-good">none</text>
+
+  <text x="20" y="224" class="dg-label">Saturation</text>
+  <text x="20" y="240" class="dg-muted">CPU of an instance</text>
+  <line x1="140" y1="246" x2="610" y2="246" class="dg-lifeline" />
+  <line x1="140" y1="212" x2="610" y2="212" class="dg-line dg-dashed" />
+  <text x="606" y="206" text-anchor="end" class="dg-muted">the maximum: 100%</text>
+  <polyline points="140,244 230,244 250,214 480,214 500,244 610,244" class="dg-line-accent" />
+  <text x="365" y="232" text-anchor="middle" class="dg-accent">at 100%</text>
+
+  <text x="230" y="272" text-anchor="middle" class="dg-muted">the load starts</text>
+  <text x="500" y="272" text-anchor="middle" class="dg-muted">the load ends</text>
+</svg>
+<figcaption>This sketch is an example from another shop, a web shop that sells books. Its numbers are made up. During a load test, the web shop gets a steady 400 requests a second, and no request fails. But the latency climbs: its p95 passes 300 ms. The p95 is the time within which 95 in 100 requests finish (<a href="03-percentiles-and-buckets.html">Part 3</a>). The dashed line in the latency graph marks 300 ms. Say that 300 ms is the limit for "too slow" that the business set for the web shop (<a href="07-a-dashboard-from-files.html">Part 7</a>). And the processors of its instances are busy all the time: the CPU of an instance is at 100% (<a href="06-saturation.html">Part 6</a>). Together the four signals say: the web shop is not down, it is slow.</figcaption>
+</figure>
+<p>Each signal alone would mislead here. The traffic looks fine, and so do the errors. Only the latency shows that visitors wait. And only the saturation shows where to look next (<a href="08-finding-the-bottleneck.html">Part 8</a>).</p>
+
+<h2>Which responses count as errors</h2>
+<p>An HTTP status code says how a request ended. Its first digit gives the class (<a href="https://www.rfc-editor.org/rfc/rfc9110.html">RFC 9110</a>, the HTTP standard):</p>
+<div class="table-scroll">
+<table>
+  <tr><th>Class</th><th>What it means</th><th>In Ticket Drop</th></tr>
+  <tr><td>2xx</td><td>The request succeeded</td><td>200: here is the event list</td></tr>
+  <tr><td>4xx</td><td>The request "cannot be fulfilled": the fault is on the client's side</td><td>409: someone else has this seat</td></tr>
+  <tr><td>5xx</td><td>"The server failed to fulfill an apparently valid request"</td><td>500: the app ran into an error of its own</td></tr>
+</table>
+</div>
+<p>A common choice is to count only a 5xx response as an error. Another of Google's books, the SRE workbook, does the same. It uses the term SLO, a written goal for how good a service must be (<a href="07-a-dashboard-from-files.html">Part 7</a>). Its rule: "5XX responses count against SLO, while all other requests are considered successful" (its chapter <a href="https://sre.google/workbook/implementing-slos/">Implementing SLOs</a>). So a 5xx counts as a failure, and a 409 counts as a success.</p>
+<p>Ticket Drop shows why. When Bob clicks a seat that Anna already holds, the app responds with 409, "someone else has this seat". That is the shop working as designed.</p>
+<p>Say 1,000 people try to get the 200 seats of one concert at the same moment. Then at least 800 of them get no seat, and the shop tells them so. If each such refusal counted as an error, a concert that sells out would look like a broken shop.</p>
+<p>Counting only 5xx has a price: a 4xx can still point to a bug. If a new version of the shop's page sends a wrong request, every visitor gets a 400. A graph of the 5xx responses then stays flat, and nobody sees the bug there. So it can pay off to draw the 4xx responses in a graph of their own, without calling them errors: a sudden rise then stands out.</p>
+
+<dl class="terms">
+  <dt>Four golden signals</dt>
+  <dd>Latency, traffic, errors, saturation: the four things to measure first on any system that people use.</dd>
+</dl>
+
+<details>
+  <summary>FAQ (1 question)</summary>
+  <p><strong>My agent talks about RED and USE. What are they?</strong> They are two other lists of what to measure. RED is for every service: rate, errors, duration (<a href="https://grafana.com/blog/2018/08/02/the-red-method-how-to-instrument-your-services/">Grafana's blog</a>). The four golden signals are "basically the same as the RED Method, but includes saturation" (the same blog).</p>
+  <p>USE is for every resource, such as a CPU or a connection pool: utilization, saturation, errors (<a href="https://www.brendangregg.com/usemethod.html">Brendan Gregg</a>, who described the method). Utilization is how busy the resource is. Saturation is how much work waits for it.</p>
+  <p>So USE's saturation is narrower than the golden signal's. Say all 50 worker threads of a bank's API are busy, and no payment waits yet. The golden signal already calls that full. USE calls it utilization: its saturation starts only when payments wait for a thread (<a href="06-saturation.html">Part 6</a>).</p>
+</details>
+
+<h2>Check yourself</h2>
+<div id="quiz"></div>
+<p>Primary source: <a href="https://sre.google/sre-book/monitoring-distributed-systems/">Google's SRE book, chapter 6</a>. Read "The Four Golden Signals".</p>
+
+<hr>
+<footer class="lesson-footer">
+  <p>Previous: <a href="01-metrics.html">Metrics, an app that counts its own work</a>. Next: <a href="03-percentiles-and-buckets.html">Percentiles and buckets, latency without the average</a>. <a href="index.html">All parts of level 2</a>.</p>
+</footer>
+</main>
+<script src="../assets/quiz.js"></script>
+<script>
+renderQuiz('quiz', [
+  {
+    q: 'A bank\'s API handles payments. Its dashboard shows that all 50 of its worker threads are busy. Which of the four golden signals is that?',
+    options: [
+      'Traffic',
+      'Saturation',
+      'Latency',
+    ],
+    correct: 1,
+    explain: 'Saturation asks how close something is to running out. Here the worker threads are that something: 50 of 50 are busy. Traffic would be the payments per second, and latency the time that a payment takes.',
+  },
+  {
+    q: 'During a sale, a web shop has steady traffic, no errors, and a p95 of 4 seconds. What do the signals say together?',
+    options: [
+      'The shop is down for most visitors now',
+      'The shop works, but visitors wait too long',
+      'The shop is healthy: no request fails there',
+    ],
+    correct: 1,
+    explain: 'Every request still gets its response, so the shop is not down. But 4 seconds is a long wait: the latency shows what traffic and errors hide. A shop with no errors can still be too slow for its visitors. So the four signals are read together, never one alone.',
+  },
+  {
+    q: 'Bob clicks a seat that Anna holds, and the app responds with 409. Should a graph of errors count that response?',
+    options: [
+      'Yes: Bob did not get his seat',
+      'Yes: every status from 400 up counts',
+      'No: the shop refused him as designed',
+    ],
+    correct: 2,
+    explain: 'A 409 is the shop working as designed. If it counted as an error, a concert that sells out would look like a broken shop. A common choice is to count only the 5xx responses, where the server failed. "Every status from 400 up" would also count the 4xx responses, where the fault is on the side of the client.',
+  },
+  {
+    q: 'A web shop counts only 5xx responses as errors. Which of these problems does its graph of errors miss?',
+    options: [
+      'A crash in the app on every request',
+      'A page with a bug sends wrong requests',
+      'A database that fails on every single query',
+    ],
+    correct: 1,
+    explain: 'A wrong request gets a 4xx: the fault is on the side of the client. So a bug in the page that gives every visitor a 400 does not show in a graph of the 5xx responses. A crash in the app or a failing database makes the server fail, and that gives a 5xx. A graph of the 4xx responses, beside it, would show the bug.',
+  },
+  {
+    q: 'During a rush, a dashboard with only CPU and memory looks calm. A developer concludes that the visitors are served well. Which graph would test that conclusion?',
+    options: [
+      'The latency of the requests',
+      'The memory of the gateway',
+      'The heap of each instance',
+    ],
+    correct: 0,
+    explain: 'Only the latency shows how long visitors wait. CPU and memory are two of the things that can run out, not all of them: something else can be full while the processors idle. One more graph of memory tests nothing new.',
+  },
+  {
+    q: 'Traffic is drawn from a counter of handled requests. How is that counter read?',
+    options: [
+      'As it is: the total so far',
+      'As its average over all the instances',
+      'As its growth: requests in each second',
+    ],
+    correct: 2,
+    explain: 'A counter only goes up, so its value is the total since the app started. Traffic is how fast that total grows: requests per second. An average over the instances would hide how much the whole shop gets.',
+  },
+  {
+    q: 'An agent proposes the RED method: rate, errors, duration. Which of the four golden signals does RED leave out?',
+    options: [
+      'Saturation',
+      'Latency',
+      'Traffic',
+    ],
+    correct: 0,
+    explain: 'RED\'s rate is the traffic, and its duration is the latency. The four golden signals are "basically the same as the RED Method, but includes saturation". So a dashboard built from RED alone has no graph for what can run out.',
+  },
+]);
+</script>
+</body>
+</html>

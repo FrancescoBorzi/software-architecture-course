@@ -1,0 +1,213 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>A cache in the app, with cache-aside: Cheap Wins First, level 3</title>
+<link rel="stylesheet" href="../assets/style.css">
+<link rel="stylesheet" href="../assets/diagrams.css">
+</head>
+<body>
+<main>
+<header class="lesson-header">
+  <p class="kicker">Level 3, Cheap Wins First &middot; part 1 of 12 &middot; about 14 minutes</p>
+  <h1>A cache in the app, with cache-aside</h1>
+</header>
+<p class="steps" data-steps="2">You need this for: step 2 of level 3.</p>
+
+<h2>The problem: the same two questions, again and again</h2>
+<p>Every visitor of Ticket Drop asks the same two questions: which events are there, and which seats are free. The event list answers the first question, and an event's seat map answers the second. For each request, an instance runs a query in Postgres. Most of the time, that query returns the same result as a moment ago.</p>
+<p>The event list also shows how many seats of each event are free. So the event list changes too when a seat is taken or freed, not only when an event is added.</p>
+<p>A hold changes both: the seat map shows the seat as held, and the event list counts one free seat less. A payment changes only the seat map, because the seat was already not free. A hold that runs out frees the seat, so both change again.</p>
+
+<h2>The idea: keep a result, and hand it out again</h2>
+<p>A <strong>cache</strong> keeps the results that an app fetched or computed, so that the app does not have to fetch or compute them again. A cache usually keeps them in memory, so reading from it is fast.</p>
+<p>A cache is for an expensive operation: a query in the database, a call to another service, a long calculation. A cache pays off when a result is read much more often than it changes. Ticket Drop's event list and seat maps are such results.</p>
+<p>Ticket Drop could keep the event list and each seat map in memory, for example for 5 seconds. Where that memory is, in each instance or in one place for all instances, is a choice of its own (<a href="03-where-the-cache-lives.html">Part 3</a>).</p>
+
+<h2>How it works: look in the cache first</h2>
+<p>Take a request for the seat map of event 1:</p>
+<figure class="diagram">
+<svg viewBox="0 0 640 200" role="img" aria-labelledby="c1-title">
+  <title id="c1-title">A request for the seat map of event 1 reaches the app. The app first looks in its cache for that seat map. If the cache holds it, that is a hit: the app answers from the cache, and Postgres is not asked. If not, that is a miss: the app reads the seat map from Postgres and stores it in the cache.</title>
+  <defs>
+    <marker id="c1-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" class="dg-arrow" />
+    </marker>
+  </defs>
+  <rect x="10" y="66" width="130" height="66" rx="4" class="dg-box" />
+  <text x="75" y="94" text-anchor="middle" class="dg-label">Request</text>
+  <text x="75" y="113" text-anchor="middle" class="dg-muted">seat map of event 1</text>
+  <path d="M 140 99 L 178 99" class="dg-line" marker-end="url(#c1-arrow)" />
+
+  <rect x="180" y="66" width="170" height="66" rx="4" class="dg-core" />
+  <text x="265" y="94" text-anchor="middle" class="dg-label">The app's cache</text>
+  <text x="265" y="113" text-anchor="middle" class="dg-muted">holds that seat map?</text>
+
+  <path d="M 350 84 L 398 46" class="dg-line" marker-end="url(#c1-arrow)" />
+  <text x="400" y="34" class="dg-good">yes: a hit</text>
+  <text x="400" y="52" class="dg-text">The app answers from the cache.</text>
+  <text x="400" y="69" class="dg-muted">Postgres is not asked.</text>
+
+  <path d="M 350 114 L 398 152" class="dg-line" marker-end="url(#c1-arrow)" />
+  <text x="400" y="142" class="dg-bad">no: a miss</text>
+  <text x="400" y="160" class="dg-text">The app reads Postgres,</text>
+  <text x="400" y="177" class="dg-muted">and stores the result in the cache.</text>
+</svg>
+<figcaption>The app looks in its cache before it asks Postgres for the seat map of event 1. If the cache already holds that seat map, that is a <strong>hit</strong>: the app answers from the cache, and Postgres is not asked. If the cache does not hold it, that is a <strong>miss</strong>: the app reads the seat map from Postgres and stores it in the cache.</figcaption>
+</figure>
+<p>This way of working is called <strong>cache-aside</strong>: the app itself talks to both the cache and the database. So the app's own code does three steps: it looks in the cache, it reads the database on a miss, and it stores the result. A framework can do those three steps for the app: <a href="04-caching-in-spring.html">Part 4</a> shows how.</p>
+
+<h2>The key: which entry holds which result</h2>
+<p>A cache keeps each result as one entry, such as the seat map of event 1. The cache finds an entry by its <strong>key</strong>. The key must hold everything in the request that the result depends on:</p>
+<ul>
+  <li>A seat map depends on the event. So its key is the event's id, and the seat maps of event 1 and of event 2 each get an entry of their own.</li>
+  <li>The event list is the same for every request: it depends on nothing in the request. So the cache holds one entry for it.</li>
+  <li>"My tickets" lists the tickets that one visitor bought, so it depends on the visitor. If an app kept it in a cache, its key would need the visitor's id.</li>
+</ul>
+
+<h2>Three other cache strategies, by name</h2>
+<p>Cache-aside is a common cache strategy. Redis is a cache server that many apps can use at once (<a href="03-where-the-cache-lives.html">Part 3</a>). <a href="https://redis.io/solutions/caching/">Its page on caching</a> calls cache-aside "the most common way to use Redis as a cache". Many cache products offer three other strategies (<a href="https://learn.microsoft.com/en-us/azure/architecture/patterns/cache-aside">Microsoft, Cache-Aside pattern</a>). In those three, only the cache talks to the database:</p>
+<div class="table-scroll">
+<table>
+  <tr><th>Strategy</th><th>What happens</th><th>Who talks to the database</th></tr>
+  <tr><td>Cache-aside</td><td>On a miss, the app reads the database and stores the result in the cache</td><td>The app</td></tr>
+  <tr><td><strong>Read-through</strong></td><td>On a miss, the cache itself reads the database</td><td>The cache</td></tr>
+  <tr><td><strong>Write-through</strong></td><td>The app writes to the cache, and the cache writes to the database at once. The write is done when both have it</td><td>The cache</td></tr>
+  <tr><td><strong>Write-behind</strong></td><td>The app writes to the cache, and the cache writes to the database later. The app goes on before the database has the write</td><td>The cache</td></tr>
+</table>
+</div>
+<p>The first two rows are about a read, the last two about a write. On a write, cache-aside leaves the cache out: the app writes to the database, and can then remove the entry (<a href="02-when-a-cache-forgets.html">Part 2</a>).</p>
+
+<h2>The price: a kept result can be stale</h2>
+<p>Anna holds seat 12. A second later, the cache still has the seat map from before her hold, with seat 12 free. A kept result that is older than the data in the database is called <strong>stale</strong>.</p>
+<p>Can a stale seat map sell seat 12 twice? No, because the seat map only shows which seats are free. When Bob clicks seat 12, the hold itself asks Postgres. Since level 1, a hold takes a seat only if Postgres still has that seat as free. Postgres finds seat 12 taken, and Bob reads "someone else has this seat".</p>
+<p><strong>The rule:</strong> a kept result is fine to show. But a decision, such as a hold, must ask the database.</p>
+<p>Somebody decides, for each result, how stale it may be. That is a decision of its own (<a href="10-how-stale-each-response-may-be.html">Part 10</a>).</p>
+
+<h2>When a cache does not help</h2>
+<ul>
+  <li><strong>Data that changes about as often as it is read.</strong> A kept result would then be stale at almost every read, not only in the moment after a change. And if the app removes the entry at each change (<a href="02-when-a-cache-forgets.html">Part 2</a>), almost every read is a miss.</li>
+  <li><strong>A slow query.</strong> Fix the query first, for example with an index (level 2). A cache only makes a slow query run less often: every miss still waits for it.</li>
+</ul>
+
+<h2>Traps</h2>
+<ul>
+  <li>If a key leaves out something that the result depends on, the cache hands out a wrong result. For example, if all seat maps share one key, a request for event 2 gets the kept seat map of event 1.</li>
+</ul>
+
+<dl class="terms">
+  <dt>Cache-aside</dt>
+  <dd>Ask the cache first. On a hit, answer from it. On a miss, read the database and store the result. Spring's <code>@Cacheable</code> does this.</dd>
+  <dt>Cache hit, cache miss</dt>
+  <dd>Hit: the result is already in the cache. Miss: it is not, so the app reads the database and stores the result.</dd>
+  <dt>Cache key</dt>
+  <dd>What a cache finds an entry by. It must hold everything in the request that the result depends on: for a seat map, the event's id.</dd>
+  <dt>Read-through, write-through, write-behind</dt>
+  <dd>Three strategies in which only the cache talks to the database. Read-through: on a miss, the cache reads the database. Write-through: the cache writes to the database at once. Write-behind: the cache writes to the database later.</dd>
+</dl>
+
+<details>
+  <summary>FAQ (2 questions)</summary>
+  <p><strong>What if a thousand requests miss at the same moment?</strong> Then each of them runs the query itself. That can happen right after an entry leaves the cache: until the new result is stored, every request misses. Such a rush of misses is called a cache stampede.</p>
+  <p>A cache can prevent a cache stampede: one request runs the query, and the others wait for its result. Spring's annotation <code>@Cacheable</code> (<a href="04-caching-in-spring.html">Part 4</a>) does that only with <code>sync = true</code>. By default, "the same value may be computed several times" (<a href="https://docs.spring.io/spring-framework/reference/integration/cache/annotations.html">Spring reference</a>).</p>
+  <p><strong>What happens to this cache later in the course?</strong> The NexEd pages of two later levels come back to it. Level 4 cuts the app into modules, parts of the code that each own some of the data. Its NexEd page asks that "the cache and replica end up inside the module that owns the data".</p>
+  <p>Level 8 starts from a harder case. Its NexEd page says: "A million people watch the seat map for 200 seats, and every sale changes the map. The cache is wrong all the time". There you build a read model: data that is stored ready to read, in the shape of the response. The same page says: "The seat map reads only the read model".</p>
+</details>
+
+<h2>Check yourself</h2>
+<div id="quiz"></div>
+<p>Primary source: <a href="https://learn.microsoft.com/en-us/azure/architecture/patterns/cache-aside">Microsoft, Cache-Aside pattern</a>. Read "Context and problem" and the section after it.</p>
+
+<hr>
+<footer class="lesson-footer">
+  <p>Next: <a href="02-when-a-cache-forgets.html">When a cache forgets, TTL against invalidation</a>. <a href="index.html">All parts of level 3</a>.</p>
+</footer>
+</main>
+<script src="../assets/quiz.js"></script>
+<script>
+renderQuiz('quiz', [
+{
+    q: 'Which of these three results of a web shop gains the least from a cache?',
+    options: [
+      'A product list that every single visitor asks for',
+      'A report that takes long and is read once',
+      'A price every visitor sees, changed once a day',
+    ],
+    correct: 1,
+    explain: 'A cache keeps a result to hand it out again. The report is expensive, but it is read once, so a kept report is never handed out again. The product list and the price are read much more often than they change: that is when a cache pays off.',
+  },
+  {
+    q: 'An app uses cache-aside. A request needs a result that the cache does not hold. What happens?',
+    options: [
+      'The app reads the database and stores the result',
+      'The cache reads the database and returns the result',
+      'The app waits until another request fills the cache',
+    ],
+    correct: 0,
+    explain: 'In cache-aside, the app itself talks to both the cache and the database. On a miss, the app reads the database and stores the result in the cache. A cache that reads the database itself is another strategy, read-through. And the app does not wait for anybody: on a miss, it reads the database at once.',
+  },
+  {
+    q: 'A web shop keeps each product page in a cache, and all pages get the same key, "product". A visitor loads the page of a book. Then another visitor asks for the page of a lamp. What does the second visitor get?',
+    options: [
+      'The page of the lamp, from the database',
+      'An error, because the key fits no entry',
+      'The page of the book, from the cache',
+    ],
+    correct: 2,
+    explain: 'With one key for all product pages, the second request finds the entry that the first request stored: the page of the book. So the cache hands it out: a hit, with the wrong page. The key must hold everything that the result depends on. Here that is the product\'s id.',
+  },
+  {
+    q: 'The kept seat map shows seat 12 as free, a second after Anna held it. Bob clicks seat 12. What happens?',
+    options: [
+      'Bob gets seat 12, because the cache said free',
+      'Bob is refused, because the hold asks the database',
+      'Bob waits, until the cache has removed its entry',
+    ],
+    correct: 1,
+    explain: 'The kept seat map only shows which seats are free. The hold decides who gets seat 12, and the hold asks Postgres. Postgres finds seat 12 taken, so Bob reads "someone else has this seat".',
+  },
+  {
+    q: 'A bank\'s app keeps the balance of each account in a cache for a few seconds. Which use of the kept balance is safe?',
+    options: [
+      'Checking it before money is sent from the account',
+      'Using it to refuse a card payment at once',
+      'Showing it on the overview page of the account',
+    ],
+    correct: 2,
+    explain: 'A kept result is fine to show: at worst the overview is a few seconds old. But a transfer and a card payment are decisions, and a decision must ask the database. With a stale balance, the bank would send money that is gone, or refuse a payment that is covered.',
+  },
+  {
+    q: 'Say a query takes 3 seconds. A team puts a cache in front of it and changes nothing else. What do visitors notice?',
+    options: [
+      'Every visitor now gets the result at once',
+      'On each miss, a visitor still waits long',
+      'The query itself now runs faster than before',
+    ],
+    correct: 1,
+    explain: 'A cache only makes a slow query run less often. Every miss still runs the query, and that visitor waits the 3 seconds. So fix the query first. Level 2 shows how to find out why a query is slow.',
+  },
+  {
+    q: 'A result changes about as often as it is read, and visitors must not see an old one. What does a cache in front of it gain?',
+    options: [
+      'Little: almost every read is then a miss',
+      'Safety: the cache protects the database from load',
+      'Speed: memory is faster than any database query',
+    ],
+    correct: 0,
+    explain: 'If the result changes between most reads, a kept result is stale at most reads. Visitors must not see a stale one, so the entry has to leave the cache at each change. Then almost every read is a miss that asks the database anyway. Memory is fast, but only a hit is answered from memory.',
+  },
+  {
+    q: 'A cache product offers write-through. The app writes a new price to the cache. When is that write done?',
+    options: [
+      'When the cache has it; the database follows later',
+      'When the database has it; the cache follows later',
+      'When both the cache and the database have it',
+    ],
+    correct: 2,
+    explain: 'In write-through, the cache writes to the database at once, and the write is done when both have it. If the database follows later and the app goes on before that, the strategy is write-behind. In neither strategy does the app write to the database itself.',
+  },
+]);
+</script>
+</body>
+</html>

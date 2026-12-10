@@ -1,0 +1,347 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Seeing it work, with hit ratio, replication lag, before and after: Cheap Wins First, level 3</title>
+<link rel="stylesheet" href="../assets/style.css">
+<link rel="stylesheet" href="../assets/diagrams.css">
+</head>
+<body>
+<main>
+<header class="lesson-header">
+  <p class="kicker">Level 3, Cheap Wins First &middot; part 11 of 12 &middot; about 23 minutes</p>
+  <h1>Seeing it work, with hit ratio, replication lag, before and after</h1>
+</header>
+<p class="steps" data-steps="1 6">You need this for: steps 1 and 6 of level 3.</p>
+
+<h2>The problem: nobody can see whether it works</h2>
+<p>Say the caches and the replica are in. Do the caches answer anything? How far behind is the replica right now? And what did it all gain?</p>
+<p>A staleness budget is the table of how old each response may be (<a href="10-how-stale-each-response-may-be.html">Part 10</a>). A row of it can say "10 seconds, plus the replica's lag". Without numbers, that lag is a guess.</p>
+
+<h2>The idea: two new graphs, and one load run twice</h2>
+<ul>
+  <li>The <strong>cache hit ratio</strong>: how often a cache had what it was asked for.</li>
+  <li>The <strong>replication lag</strong>: how far the replica is behind the primary.</li>
+  <li><strong>Before and after</strong>: one load test before the fixes, and the same load test after them (level 2's method). So the first run comes before any change.</li>
+</ul>
+
+<h2>The hit ratio, and how to read it</h2>
+<p>A hit is a lookup that finds its result in the cache. A miss is a lookup that does not. The hit ratio is the hits divided by all lookups.</p>
+<p>A cache in the app can count its own hits and misses, once it is told to. With the cache library Caffeine, for example, the word <code>recordStats</code> at the end of its settings line does that (<a href="04-caching-in-spring.html">Part 4</a> has the rest of the line):</p>
+<pre><code>spring.cache.caffeine.spec=maximumSize=1000,expireAfterWrite=5s,<mark>recordStats</mark></code></pre>
+<p>Spring Boot turns the counts into a metric for Prometheus (<a href="https://docs.spring.io/spring-boot/reference/actuator/metrics.html#actuator.metrics.supported.cache">Spring Boot docs</a>). Prometheus is the tool that collects the instances' numbers for the dashboard (level 2). There the metric's name is <code>cache_gets_total</code>.</p>
+<p>Micrometer, the library that holds the app's metrics (level 2), reports those counts with a label, <code>result</code>, whose value is <code>hit</code> or <code>miss</code>. So a panel on the Grafana dashboard of level 2 can divide the lookups that were a hit by all lookups. It can show one ratio for all instances together, or one ratio for each instance.</p>
+<p>Say that panel shows a hit ratio of 25%. That looks poor, but it does not have to mean that something is broken. The picture shows why, with numbers that are an example:</p>
+<figure class="diagram">
+<svg viewBox="0 0 640 206" role="img" aria-labelledby="d7-title">
+  <title id="d7-title">Where 1,000 reads stop in this example, after the fixes. The gateway's cache answers 900 of them. 100 reach an instance. The app's cache answers 25 of those. 75 go on to the replica. Almost no read reaches the primary.</title>
+  <defs>
+    <marker id="d7-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" class="dg-arrow" />
+    </marker>
+  </defs>
+  <text x="56" y="62" text-anchor="middle" class="dg-label">1,000</text>
+  <text x="56" y="80" text-anchor="middle" class="dg-muted">reads</text>
+  <path d="M 96 66 L 128 66" class="dg-line" marker-end="url(#d7-arrow)" />
+
+  <rect x="130" y="34" width="130" height="64" rx="4" class="dg-core" />
+  <text x="195" y="71" text-anchor="middle" class="dg-label">Gateway's cache</text>
+  <path d="M 195 98 L 195 132" class="dg-line" marker-end="url(#d7-arrow)" />
+  <text x="195" y="152" text-anchor="middle" class="dg-good">answers 900</text>
+
+  <path d="M 260 66 L 318 66" class="dg-line" marker-end="url(#d7-arrow)" />
+  <text x="289" y="56" text-anchor="middle" class="dg-label">100</text>
+  <text x="289" y="84" text-anchor="middle" class="dg-muted">reads</text>
+
+  <rect x="320" y="34" width="130" height="64" rx="4" class="dg-core" />
+  <text x="385" y="71" text-anchor="middle" class="dg-label">App's cache</text>
+  <path d="M 385 98 L 385 132" class="dg-line" marker-end="url(#d7-arrow)" />
+  <text x="385" y="152" text-anchor="middle" class="dg-good">answers 25</text>
+
+  <path d="M 450 66 L 508 66" class="dg-line" marker-end="url(#d7-arrow)" />
+  <text x="479" y="56" text-anchor="middle" class="dg-label">75</text>
+  <text x="479" y="84" text-anchor="middle" class="dg-muted">reads</text>
+
+  <rect x="510" y="34" width="120" height="64" rx="10" class="dg-core" />
+  <text x="570" y="71" text-anchor="middle" class="dg-label">Replica</text>
+  <path d="M 570 98 L 570 132" class="dg-line" marker-end="url(#d7-arrow)" />
+  <text x="570" y="152" text-anchor="middle" class="dg-good">answers 75</text>
+  <text x="10" y="178" class="dg-muted">The primary gets almost no reads.</text>
+  <text x="10" y="196" class="dg-muted">Before the fixes: all 1,000 reads reached an instance, and each one asked the primary.</text>
+</svg>
+<figcaption>Say 1,000 reads arrive. After the fixes, the gateway's cache answers 900 of them. So only 100 reads reach an instance. The app's cache answers 25 of the 100, and the replica answers the other 75. Before the fixes, all 1,000 reads reached an instance, and each one asked the primary.</figcaption>
+</figure>
+<p>The panel counts only the lookups in the app's cache: 25 hits in 100 lookups, so 25%. But the gateway's cache answers most reads first. So the app's cache sees only the reads that the gateway's cache had no response for.</p>
+<p>Why would the app's cache often miss those reads too? A read that the gateway's cache cannot answer goes on to an instance. If the app's cache has no entry either, the response fills both caches at the same moment. If both caches keep an entry equally long, both entries then run out together.</p>
+<p>So the next read that gets past the gateway's cache probably finds the app's entry gone too. The app's cache probably hits only when its entry outlives the gateway's kept response, for example when the two keep entries for different times. In the example, that is 25 of the 100 reads.</p>
+<p>So a hit ratio means something only when you know which caches answer before it. The work of the gateway's cache shows in two other numbers: the reads that arrive at the gateway, and the reads that reach an instance.</p>
+
+<h2>The replication lag: how to get it on the dashboard</h2>
+<p>Prometheus fetches its numbers from the instances and the gateway, never from Postgres (level 2). So the lag does not reach the dashboard by itself. Three choices get it there.</p>
+<p><strong>Who reads it from Postgres.</strong> Two ways:</p>
+<ul>
+  <li><strong>The app</strong> reads it, and shows it as a metric of its own. The price: more code in the app, and every instance reads the same number.</li>
+  <li><strong>A separate program</strong> reads it and offers it to Prometheus. Such a program is called an exporter (<a href="https://prometheus.io/docs/instrumenting/exporters/">Prometheus docs</a>). The price: one more program to start and to keep running.</li>
+</ul>
+<p><strong>What to ask Postgres.</strong> The primary writes every change to a log. The replica replays that log: it makes the same changes in its own tables (<a href="07-a-read-replica.html">Part 7</a>). Postgres's documentation shows two places to ask how far the replica is behind:</p>
+<ul>
+  <li><strong>The primary alone.</strong> The primary keeps a view, <code>pg_stat_replication</code>, with one row for each replica that follows it. A row says how far that replica has replayed the log, and it gives a delay as a time (<a href="https://www.postgresql.org/docs/current/monitoring-stats.html#MONITORING-PG-STAT-REPLICATION-VIEW">PostgreSQL docs, The Cumulative Statistics System</a>).</li>
+  <li><strong>Both servers.</strong> Each server can say how far its own log has got (<a href="https://www.postgresql.org/docs/current/functions-admin.html#FUNCTIONS-RECOVERY-INFO-TABLE">PostgreSQL docs, System Administration Functions</a>). The primary says how far it has written, and the replica how far it has replayed. The difference between the two positions is the lag. That takes a query on each server.</li>
+</ul>
+<p><strong>Bytes or seconds.</strong> A lag can be shown in two units:</p>
+<ul>
+  <li><strong>Bytes of log:</strong> how much log the replica still has to replay. 0 means that the replica has everything. But a visitor feels seconds, not bytes.</li>
+  <li><p><strong>Seconds.</strong> The primary's view gives a delay as a time (above). The replica alone can give seconds too. Postgres gives the time at which the primary made the last change that the replica has replayed (PostgreSQL docs, System Administration Functions). The time now, minus that time, looks like a lag in seconds.</p>
+  <p>That second way has a trap. When nothing is written, no new change arrives. Then that number keeps growing, although the replica misses nothing: the last change that it replayed only gets older.</p></li>
+</ul>
+<p>Under a load that only reads, a lag in bytes probably stays at 0, because no change arrives for the replica to replay. So look at the lag while seats are sold: that is when the replica has work to do.</p>
+
+<h2>A metric of the app's own</h2>
+<p>If the app shows a number itself, it registers that number with Micrometer. <a href="https://docs.micrometer.io/micrometer/reference/concepts/gauges.html">Micrometer's documentation</a> shows how, with this example, shortened here:</p>
+<pre><code>Gauge gauge = <mark>Gauge</mark>
+    .builder("gauge", myObj, myObj::gaugeValue)
+    .description("a description of what this gauge does")
+    .register(registry);</code></pre>
+<ul>
+  <li><code>Gauge</code>: a metric that can go up and down (level 2). A lag does that.</li>
+  <li><code>"gauge"</code>: the metric's name.</li>
+  <li><p><code>myObj, myObj::gaugeValue</code>: an object, and the method of it that gives the value. <code>myObj::gaugeValue</code> is a method reference, like <code>() =&gt; myObj.gaugeValue()</code> in TypeScript.</p>
+  <p>Nobody sets a gauge's value. Micrometer asks that method for it, each time the metrics are fetched: its documentation says that gauges "should be sampled and not be set".</p></li>
+  <li><code>registry</code>: Micrometer's <code>MeterRegistry</code>, which holds all the app's metrics. Spring Boot hands it to a class that asks for it.</li>
+</ul>
+<p>So there are two ways to feed a gauge:</p>
+<ul>
+  <li><strong>The method measures right then.</strong> It asks Postgres each time the metrics are fetched. The price: a slow database makes each fetch of the metrics slow.</li>
+  <li><strong>The app's code measures on a timer</strong>, like the timer of level 1's digest, and stores the latest value in the object. The method then only returns that stored value. The price: one more timer, and a graph that can be as old as the timer's interval.</li>
+</ul>
+
+<h2>Before and after: what to compare</h2>
+<p>One load test runs before the fixes, and the same load test runs after them. The numbers are yours to measure, so this part shows none. It shows what to compare, and how to read it:</p>
+<div class="table-scroll">
+<table>
+  <tr><th>What to compare</th><th>How to read it</th></tr>
+  <tr><td>The reads that reach an instance, out of all the reads that arrive at the gateway</td><td>The work that the caches in front take away. Before the fixes, every read reaches an instance</td></tr>
+  <tr><td>The p95 of a read: the time that 95 in 100 reads stay under</td><td>What a visitor feels</td></tr>
+</table>
+</div>
+<p>So check the address that your load test sends its requests to: it must be the gateway's. A load that is sent straight to an instance never shows what the gateway's cache does.</p>
+<p>The two rows can tell different stories. If the reads were already fast before the fixes, they can gain only milliseconds. Then the gain is in work, not in speed: for the same visitors, the instances and the primary have much less to do. So measure both.</p>
+<p><strong>The same command is not always the same load.</strong> A count compares fairly only when both runs send the same requests. Two kinds of load show the difference. The numbers are examples:</p>
+<div class="table-scroll">
+<table>
+  <tr><th>The load, for one minute</th><th>Before the fixes</th><th>After the fixes</th></tr>
+  <tr><td>A fixed rate: 100 page loads a second</td><td>12,000 requests</td><td>12,000 requests</td></tr>
+  <tr><td>A fixed number of visitors: 50</td><td>20,000 requests</td><td>60,000 requests</td></tr>
+</table>
+</div>
+<p>With a fixed rate, the load does not depend on the shop. Say each page load is two requests, for the event list and for a seat map, as when a visitor opens the shop. Then 100 page loads a second are 12,000 requests in a minute, before and after.</p>
+<p>With a fixed number of visitors, each visitor waits for the response before asking again. So a faster shop gets more requests. The command on the level's NexEd page has the option <code>--users 300</code>. By its name, that is a fixed number of visitors.</p>
+<p>So two runs with a fixed number of visitors do not send the same requests. Compare their latency, and each count as a share of its own run's requests. Say 100 in 100 requests reached an instance before, and 2 in 100 after.</p>
+<p><strong>Three numbers before any fix.</strong> The level's NexEd page names three numbers to write down before the first fix: "latency, the connection pool, and queries per second on the database". Where each one comes from:</p>
+<ul>
+  <li><strong>Latency:</strong> the summary that the load test prints at its end, with the p50, the p95 and the p99.</li>
+  <li><strong>The connection pool:</strong> the pool panel of level 2's dashboard. It shows how many of an instance's connections are in use, and how many requests wait for one.</li>
+  <li><p><strong>Queries per second on the database:</strong> no panel shows them, because Prometheus never asks Postgres. An exporter could bring them, as for the lag, at the same price. Without one, two numbers can stand in.</p>
+  <p>One is the requests per second that reach the instances: before the fixes, each read runs one query.</p>
+  <p>The other is how often the instances borrow a connection from their pools. HikariCP, the library behind each pool, counts each borrow. Spring Boot shows HikariCP's metrics with the prefix <code>hikaricp</code> (<a href="https://docs.spring.io/spring-boot/reference/actuator/metrics.html">Spring Boot docs, DataSource Metrics</a>). The count of borrows is <code>hikaricp_connections_acquire_seconds_count</code>.</p>
+  <p>Neither number is exact. The first one stops being true once a cache answers reads without a query. The second one also counts every other use that the app makes of the database.</p></li>
+</ul>
+
+<h2>Traps</h2>
+<ul>
+  <li>If a low hit ratio, such as 25%, is read as a broken cache, somebody may let the app's cache keep each entry longer to fix it. That is a longer TTL (<a href="02-when-a-cache-forgets.html">Part 2</a>). Then the seat maps are wrong for longer, and the gain is probably small, because the gateway's cache already answers most reads.</li>
+  <li>If a cache is created only at its first use, it gets no metric. Spring Boot's documentation says: "Only caches that are configured on startup are bound to the registry." Its <a href="https://docs.spring.io/spring-boot/4.0/reference/io/caching.html">page on caching</a> shows how caches are created on startup: a setting lists their names, as in <code>spring.cache.cache-names=cache1,cache2</code>.</li>
+</ul>
+
+<dl class="terms">
+  <dt>Cache hit ratio</dt>
+  <dd>Hits ÷ all lookups: how often the cache had the result.</dd>
+</dl>
+
+<h2>Check yourself</h2>
+<div id="quiz"></div>
+<p>Primary source: <a href="https://www.postgresql.org/docs/current/functions-admin.html#FUNCTIONS-RECOVERY-INFO-TABLE">PostgreSQL, System Administration Functions</a>. Read the table of the recovery information functions: what a replica can say about how far it has replayed.</p>
+
+<hr>
+<footer class="lesson-footer">
+  <p>Previous: <a href="10-how-stale-each-response-may-be.html">How stale each response may be</a>. Next: <a href="12-what-caches-and-a-replica-cannot-scale.html">What caches and a replica cannot scale</a>. <a href="index.html">All parts of level 3</a>.</p>
+</footer>
+</main>
+<script src="../assets/quiz.js"></script>
+<script>
+renderQuiz('quiz', [
+{
+    q: 'A panel shows a hit ratio of 25% for the app\'s cache. What does that number tell you?',
+    options: [
+      'Little, until you know which caches answer first',
+      'The app\'s cache is broken and needs fixing',
+      'Little, until you know the cache\'s maximum size',
+    ],
+    correct: 0,
+    explain: 'The panel counts only the lookups that reach the app\'s cache. If a cache in the gateway answers most reads first, the app\'s cache sees only what is left, and often has no result for it either. So a low ratio there does not mean that something is broken. The cache\'s maximum size is not what decides it: the number depends on which caches answer before this one.',
+  },
+  {
+    q: 'Say a load test with 50 visitors runs for one minute before the fixes, and for one minute after them. It sends 20,000 requests the first time and 60,000 the second time. Why?',
+    options: [
+      'The load tool counts cache hits as extra requests',
+      'A fixed rate sends more to a faster shop',
+      'A faster shop lets each of them ask sooner',
+    ],
+    correct: 2,
+    explain: 'Each of the 50 visitors waits for the response before asking again. A faster shop answers sooner, so each visitor sends more requests in the same minute. That is a fixed number of visitors, not a fixed rate: a fixed rate sends the same number of requests both times. And a cache hit is no extra request: it only answers one.',
+  },
+  {
+    q: 'A graph shows the lag as the time since the last change that the replica replayed. Nothing has been written for ten minutes. What does the graph show?',
+    options: [
+      'Zero, because the replica already has every change',
+      'About ten minutes, though the replica misses nothing',
+      'No line, because an idle replica reports nothing',
+    ],
+    correct: 1,
+    explain: 'That number is the time now, minus the time of the last replayed change. When no new change arrives, the last replayed change only gets older, so the number keeps growing. The replica misses nothing. A lag in bytes of log would show 0 here.',
+  },
+  {
+    q: 'The dashboard of level 2 gets its numbers from Prometheus. Why does the replication lag not show up there by itself?',
+    options: [
+      'Postgres keeps no record of its own lag',
+      'The replica refuses the queries that measure lag',
+      'Prometheus collects from the instances and gateway only',
+    ],
+    correct: 2,
+    explain: 'Prometheus fetches its numbers from the instances and the gateway, never from Postgres. Postgres does know how far the replica is behind, and both servers answer queries about it. So either the app reads the lag and shows it as a metric of its own, or a separate program, an exporter, reads it for Prometheus.',
+  },
+  {
+    q: 'A team\'s load test sends its requests straight to one instance, before the fixes and after them. What can its numbers not show?',
+    options: [
+      'The reads that the gateway\'s cache answers itself',
+      'The reads that the app\'s cache answers itself',
+      'The reads that go to the replica instead',
+    ],
+    correct: 0,
+    explain: 'A request that is sent straight to an instance never passes the gateway. So the gateway\'s cache answers none of them, and its work cannot show in the numbers. The app\'s cache and the replica are behind the instance, so their work still shows.',
+  },
+  {
+    q: 'Two runs with a fixed number of visitors sent very different numbers of requests. Which comparison between them is still fair?',
+    options: [
+      'Every count, as the tool reports it',
+      'The latency, and each count per request',
+      'None: the two runs cannot be compared',
+    ],
+    correct: 1,
+    explain: 'The run with more requests is a bigger load, so its raw counts are bigger too. The latency of the two runs can still be compared. A count, such as the reads that reach an instance, can be compared only as a share of its own run\'s requests.',
+  },
+  {
+    q: 'The method of a gauge asks the database for its value, each time the method is called. The database gets slow. Which of these then waits for the database because of that method?',
+    options: [
+      'Each page that a visitor then loads',
+      'Each write that the primary then makes',
+      'Each fetch of the metrics by Prometheus',
+    ],
+    correct: 2,
+    explain: 'Micrometer calls the gauge\'s method each time the metrics are fetched. If that method asks the database right then, each fetch waits for the database. The visitors\' requests do not call it. The other way, a timer that stores the latest value, keeps the fetch fast, at the price of a number that can be a little old.',
+  },
+  {
+    q: 'A graph of the lag in bytes of log shows how much the replica still has to replay. What does it not show directly?',
+    options: [
+      'Whether the replica has every change or not',
+      'How many seconds old a visitor\'s read is',
+      'Whether the lag was larger an hour ago',
+    ],
+    correct: 1,
+    explain: 'A visitor feels seconds, not bytes. A lag in bytes does say whether the replica has everything: then it is 0. And the graph shows how the lag was an hour ago. How many seconds those bytes stand for, it does not say.',
+  },
+  {
+    q: 'During a load test that only browses, the lag graph stays flat at 0. What has that test shown about the lag during a sale?',
+    options: [
+      'Nothing: with no writes, nothing was there to replay',
+      'That the replica will keep up with any load',
+      'That the lag graph is broken and shows nothing',
+    ],
+    correct: 0,
+    explain: 'A replica falls behind when changes arrive faster than it can replay them. A load that only reads sends no changes, so the lag stays at 0 whatever the replica can do. To see the lag move, look at it while seats are sold.',
+  },
+  {
+    q: 'A team lets a separate program, an exporter, read the lag from Postgres for Prometheus. What does that way cost, compared with a metric of the app\'s own?',
+    options: [
+      'More code in every instance of the app',
+      'One more program to start and keep running',
+      'A lag that can only show in bytes',
+    ],
+    correct: 1,
+    explain: 'An exporter is a program of its own, so somebody has to start it and keep it running. In return, the app needs no code for the lag: more code in the app is the price of the other way. And the unit is a separate choice: either way can show bytes or seconds.',
+  },
+  {
+    q: 'A team builds the cache first, and then runs its first load test, on the new code. Which part of its before and after table can that run not fill?',
+    options: [
+      'The "after" column for the new cache',
+      'The hit ratio of its new cache',
+      'The "before" column, from the old code',
+    ],
+    correct: 2,
+    explain: 'A run on the new code measures the new code: it can fill the "after" column and the hit ratio. The "before" column needs a run on the code from before the change. That is why the first run comes before any change: afterwards it takes a checkout of the old code to make it.',
+  },
+  {
+    q: 'Before its fixes, a team takes the requests per second that reach the instances as its number for the queries per second on the database. Why does that number stop working after the fixes?',
+    options: [
+      'A cache then answers reads without any query',
+      'The instances then count each request two times',
+      'The replica then hides its queries from Prometheus',
+    ],
+    correct: 0,
+    explain: 'No panel counts the queries on Postgres, because Prometheus never asks Postgres. Before the fixes, each read that reaches an instance runs one query, so the requests can stand in for the queries. Once a cache in the app answers a read, that request runs no query. The other stand-in, the connections that the instances borrow from their pools, still follows the database\'s work, but it also counts every other use of the database. An exporter that reads Postgres itself is a third way.',
+  },
+  {
+    q: 'A team writes down three numbers before its first fix. Which of them has no panel on level 2\'s dashboard and no line in the load test\'s summary?',
+    options: [
+      'The connection pool: in use and waiting',
+      'The queries per second on the database',
+      'The latency, as p50, p95 and p99',
+    ],
+    correct: 1,
+    explain: 'The load test prints the latency in its summary, as p50, p95 and p99. The connection pool is on the pool panel of level 2\'s dashboard: connections in use, and requests that wait for one. The queries per second on the database are nowhere, because Prometheus never asks Postgres: a stand-in or an exporter has to give them.',
+  },
+  {
+    q: 'After the fixes, the p95 of a read is almost the same as before: the reads were already fast. Where can the gain of the fixes still show?',
+    options: [
+      'Nowhere: without a lower latency, nothing was gained',
+      'In the p99 of those same fast reads',
+      'In the reads that still reach an instance',
+    ],
+    correct: 2,
+    explain: 'Reads that were already fast can gain only milliseconds, in the p95 and in the p99. The gain can then be in work: when far fewer reads reach an instance, the instances and the primary have much less to do for the same visitors. That is why a before and after compares both: the latency, and the reads that reach an instance.',
+  },
+  {
+    q: 'A cache is created the first time that its method is called. The app runs, visitors browse, and the panel for the hit ratio stays empty. Why?',
+    options: [
+      'Spring Boot only counts caches that exist at startup',
+      'A hit ratio needs at least one hundred lookups',
+      'The gateway\'s cache answers before any lookup is made',
+    ],
+    correct: 0,
+    explain: 'Spring Boot binds only the caches that are configured on startup to its metrics. A cache that is created at its first use gets no metric, so the panel has nothing to draw. Naming the caches in the settings creates them at startup. A cache in the gateway lowers the ratio, but it does not empty the panel.',
+  },
+  {
+    q: 'A team wants the replica\'s lag in bytes of log, from one query on one server. Where can it ask?',
+    options: [
+      'The replica: only a replica knows its own lag',
+      'The primary: its view of the replicas has it',
+      'Prometheus: it already stores the lag of every Postgres',
+    ],
+    correct: 1,
+    explain: 'The primary keeps a view with one row for each replica that follows it, and a row says how far that replica has replayed the log. The other place to ask is both servers: each says how far its own log has got, and the difference is the lag. Prometheus has no number from Postgres unless something brings it there.',
+  },
+  {
+    q: 'Say the app\'s cache had 30 hits and 70 misses. What does a panel for the cache hit ratio show?',
+    options: [
+      '43%',
+      '70%',
+      '30%',
+    ],
+    correct: 2,
+    explain: 'The hit ratio is the hits divided by all lookups: 30 of 100, so 30%. 43% would be the hits divided by the misses, and 70% is the share of the misses. The panel can show one such ratio for all instances together, or one for each instance.',
+  },
+]);
+</script>
+</body>
+</html>

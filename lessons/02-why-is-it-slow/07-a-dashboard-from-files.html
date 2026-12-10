@@ -1,0 +1,347 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>A dashboard from files, with a line for "too slow": Why Is It Slow?, level 2</title>
+<link rel="stylesheet" href="../assets/style.css">
+<link rel="stylesheet" href="../assets/diagrams.css">
+</head>
+<body>
+<main>
+<header class="lesson-header">
+  <p class="kicker">Level 2, Why Is It Slow? &middot; part 7 of 10 &middot; about 22 minutes</p>
+  <h1>A dashboard from files, with a line for "too slow"</h1>
+</header>
+<p class="steps" data-steps="2">You need this for: step 2 of level 2.</p>
+
+
+<h2>The problem: a dashboard that is clicked together is gone tomorrow</h2>
+<p>Grafana is the tool that draws graphs from the numbers that Prometheus stored (<a href="04-prometheus-and-grafana.html">Part 4</a>). A page of such graphs is a dashboard.</p>
+<p>A developer clicks a good dashboard together in Grafana's web page. Grafana keeps it in a small database of its own (<a href="https://grafana.com/docs/grafana/latest/setup-grafana/configure-grafana/">Grafana's docs</a>). In Ticket Drop, Grafana runs in a Docker container, and that database is inside the container.</p>
+<p>When Grafana's container is removed, the dashboard is gone with it (<a href="https://grafana.com/docs/grafana/latest/setup-grafana/installation/docker/">Grafana, Run Grafana Docker image</a>). Ticket Drop's launcher, <code>./run-infra</code>, is the program that starts the containers. When it stops, it prints: "Stopping: the database and everything in it is removed." Its code stops Grafana's container with the same call as the container of the shop's database, Postgres. So Grafana's container is probably removed as well, and a dashboard that lives only inside it is gone. And a colleague's laptop never had the dashboard.</p>
+
+<h2>The idea: the dashboard is code</h2>
+<p>Grafana can set itself up from files, at every start. The files say where Grafana gets its numbers, and which dashboards it has. This is called <strong>provisioning</strong>. The files live in the repo: they are configuration as code (<a href="04-prometheus-and-grafana.html">Part 4</a>). So the dashboard is reviewed like code, and it is the same on every laptop.</p>
+<figure class="diagram">
+<svg viewBox="0 0 640 320" role="img" aria-labelledby="d8-title">
+  <title id="d8-title">At every start, Grafana reads files under monitoring/grafana. A file in provisioning/datasources says where Prometheus is. A file in provisioning/dashboards says which folder holds the dashboard file. The dashboard file, in JSON, holds the graphs. When you open the dashboard, the browser asks Grafana, Grafana asks Prometheus, and Prometheus has fetched the metrics of the instances and the gateway.</title>
+  <defs>
+    <marker id="d8-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" class="dg-arrow" />
+    </marker>
+  </defs>
+  <rect x="10" y="16" width="96" height="50" rx="4" class="dg-soft" />
+  <text x="58" y="38" text-anchor="middle" class="dg-label">Browser</text>
+  <text x="58" y="56" text-anchor="middle" class="dg-muted">you open it</text>
+
+  <rect x="150" y="16" width="120" height="50" rx="4" class="dg-box" />
+  <text x="210" y="38" text-anchor="middle" class="dg-label">Grafana</text>
+  <text x="210" y="56" text-anchor="middle" class="dg-muted">port 3030</text>
+
+  <rect x="320" y="16" width="130" height="50" rx="4" class="dg-box" />
+  <text x="385" y="38" text-anchor="middle" class="dg-label">Prometheus</text>
+  <text x="385" y="56" text-anchor="middle" class="dg-muted">port 9090</text>
+
+  <rect x="520" y="16" width="110" height="50" rx="4" class="dg-box" />
+  <text x="575" y="38" text-anchor="middle" class="dg-label">3 instances</text>
+  <text x="575" y="56" text-anchor="middle" class="dg-muted">and the gateway</text>
+
+  <path d="M 106 41 L 148 41" class="dg-line" marker-end="url(#d8-arrow)" />
+  <text x="127" y="33" text-anchor="middle" class="dg-muted">asks</text>
+  <path d="M 270 41 L 318 41" class="dg-line" marker-end="url(#d8-arrow)" />
+  <text x="294" y="33" text-anchor="middle" class="dg-muted">asks</text>
+  <path d="M 450 41 L 518 41" class="dg-line" marker-end="url(#d8-arrow)" />
+  <text x="484" y="33" text-anchor="middle" class="dg-muted">fetches</text>
+
+  <path d="M 210 66 L 210 108" class="dg-line" marker-end="url(#d8-arrow)" />
+  <text x="218" y="92" class="dg-muted">reads at every start</text>
+
+  <rect x="150" y="110" width="480" height="200" rx="4" class="dg-soft" />
+  <text x="162" y="128" class="dg-mono">monitoring/grafana/</text>
+  <rect x="164" y="138" width="290" height="46" rx="4" class="dg-core" />
+  <text x="309" y="158" text-anchor="middle" class="dg-mono">provisioning/datasources/*.yml</text>
+  <text x="309" y="175" text-anchor="middle" class="dg-muted">where Prometheus is</text>
+  <rect x="164" y="196" width="290" height="46" rx="4" class="dg-core" />
+  <text x="309" y="216" text-anchor="middle" class="dg-mono">provisioning/dashboards/*.yml</text>
+  <text x="309" y="233" text-anchor="middle" class="dg-muted">which folder holds the dashboard</text>
+  <rect x="164" y="254" width="290" height="46" rx="4" class="dg-core" />
+  <text x="309" y="274" text-anchor="middle" class="dg-mono">(a folder that you choose)/*.json</text>
+  <text x="309" y="291" text-anchor="middle" class="dg-muted">the dashboard: its graphs</text>
+
+  <path d="M 400 138 L 400 68" class="dg-line dg-dashed" marker-end="url(#d8-arrow)" />
+  <text x="408" y="100" class="dg-muted">url</text>
+  <path d="M 454 219 L 480 219 L 480 277 L 456 277" class="dg-line dg-dashed" marker-end="url(#d8-arrow)" />
+  <text x="488" y="252" class="dg-muted">path</text>
+</svg>
+<figcaption>At every start, Grafana reads files from the repo's folder <code>monitoring/grafana/</code>. A file in <code>provisioning/datasources/</code> says where Prometheus is. A file in <code>provisioning/dashboards/</code> says which folder holds the dashboard. A JSON file in that folder is the dashboard itself. The picture draws that folder under <code>monitoring/grafana/</code> too, but it can be any folder that Grafana can read. When you open the dashboard, the browser asks Grafana for it, and Grafana asks Prometheus for the numbers.</figcaption>
+</figure>
+
+<h2>How it works: three files</h2>
+<p>There are three files: one that names the data source, one that says where the dashboards are, and the dashboard itself. Grafana's docs name the folders of the first two (<a href="https://grafana.com/docs/grafana/latest/administration/provisioning/">Grafana, Provision Grafana</a>). A file that names a data source goes in the folder <code>provisioning/datasources</code>. A file that says where the dashboards are goes in the folder <code>provisioning/dashboards</code>.</p>
+<p>In Ticket Drop, the launcher tells Grafana where that <code>provisioning</code> folder is: under <code>monitoring/grafana/</code> in the repo. The launcher's code sets it, with Grafana's setting <code>GF_PATHS_PROVISIONING</code>. The names of the files are yours to choose. Together, the files answer these questions.</p>
+<ul>
+  <li><strong>Where is Prometheus?</strong> A file in <code>provisioning/datasources</code> names the data source. Data source is Grafana's word for the place where it asks for numbers. The file's <code>url</code> line holds Prometheus's address. The level's NexEd page gives that address: inside the containers "Prometheus is called <code>prometheus</code>", and its port is 9090. Inside a container, <code>localhost</code> is that container itself. So if the line said <code>localhost</code>, Grafana would call its own container, where Prometheus does not run.</li>
+  <li><strong>By which id do the graphs name that data source?</strong> The same file can give the data source an id, in a line <code>uid</code>. Each panel of the dashboard names its data source by that id. A panel is Grafana's word for one graph. If this line is missing, "Grafana generates one" (Grafana's docs). Then the dashboard file cannot know that id in advance.</li>
+  <li><strong>Where are the dashboard files?</strong> A file in <code>provisioning/dashboards</code> gives the folder, in a line <code>path</code>. The folder is yours to choose, but Grafana's container must be able to read it. The NexEd page says what the containers can read: "your folder <code>monitoring/</code>, which is <code>/monitoring</code> inside the containers". So the path starts with <code>/monitoring</code>. The container can read the folder's files, but not change them.</li>
+  <li><strong>What is on the dashboard?</strong> A third file, in JSON, in that folder, lists the panels. Each panel has a title, a query, and how to draw the result. The query is in PromQL, Prometheus's query language (<a href="05-a-metric-line-and-promql.html">Part 5</a>).</li>
+</ul>
+<p>An AI agent can write these files. What stays yours is to judge the result: does every graph answer a question that you have?</p>
+<p>Provisioning has a price. By default, a dashboard from a file can be changed in the browser, but not saved there. If a developer tries to save it, Grafana shows "Cannot save provisioned dashboard" and offers the dashboard's JSON as text. So a change is tried in the browser, and then put into the file.</p>
+<p>A setting of the second file, <code>allowUiUpdates</code>, lets the browser save. But Grafana then saves the change in its own database, not in the file. And when the file changes, "Grafana always overwrites the database dashboard with the one from the provisioning file" (Grafana's docs). So the file stays the place for every change that must last.</p>
+
+<h2>A graph for each signal</h2>
+<p>The four golden signals are the four things to measure first: traffic, latency, errors and saturation (<a href="02-the-four-golden-signals.html">Part 2</a>). The level's NexEd page lists what the dashboard must show: "requests per second, latency per endpoint (more than one percentile), errors, the database connection pool, and CPU and memory". And: "Show what the gateway sees as well as what the copies see." A copy is an instance.</p>
+<p>That list gives each signal its graphs, and it leaves you some choices:</p>
+<div class="table-scroll">
+<table>
+  <tr><th>Signal</th><th>What the NexEd page asks</th><th>What is yours to choose</th></tr>
+  <tr><td>Traffic</td><td>Requests per second</td><td>One line for the whole shop, or a line for each endpoint or each instance</td></tr>
+  <tr><td>Latency</td><td>For each endpoint, more than one percentile</td><td>Which percentiles: for example the p50 with the p95, or with the p99 too (<a href="03-percentiles-and-buckets.html">Part 3</a>)</td></tr>
+  <tr><td>Errors</td><td>Errors</td><td>Which responses count as errors (<a href="02-the-four-golden-signals.html">Part 2</a>)</td></tr>
+  <tr><td>Saturation</td><td>The database connection pool, CPU and memory</td><td>Which of the pool's numbers (<a href="06-saturation.html">Part 6</a>). One line for each instance, or one for all together</td></tr>
+</table>
+</div>
+<p>An endpoint is one address of the shop's API, such as the event list. The p95 is the time within which 95 in 100 requests finish.</p>
+<p>Each choice has a price. A line for each instance shows which instance has a problem, where one line for all together would hide it. But more lines make a graph harder to read.</p>
+
+
+<h2>Two views of one request: the gateway and the instance</h2>
+<p>The gateway and an instance both time the same request. The gateway's timer runs from the request coming in to the response going out. The instance's timer runs inside that time.</p>
+<figure class="diagram">
+<svg viewBox="0 0 640 140" role="img" aria-labelledby="d9-title">
+  <title id="d9-title">Two timers for one request. The gateway's timer runs from the request coming in to the response going out. The instance's timer runs inside it, the database query included. What the gateway measures on top is the gateway itself and the hop to the instance.</title>
+  <text x="110" y="37" text-anchor="end" class="dg-label">Gateway</text>
+  <rect x="120" y="18" width="500" height="30" rx="4" class="dg-box" />
+  <text x="370" y="38" text-anchor="middle" class="dg-text">from the request coming in to the response going out</text>
+  <text x="110" y="83" text-anchor="end" class="dg-label">Instance</text>
+  <rect x="190" y="64" width="360" height="30" rx="4" class="dg-core" />
+  <text x="370" y="84" text-anchor="middle" class="dg-text">in the instance, the database query included</text>
+  <text x="370" y="124" text-anchor="middle" class="dg-muted">on top of the instance: the gateway itself, and the hop to it</text>
+</svg>
+<figcaption>The instance's timer runs inside the gateway's timer, the database query included. So the gateway's time is the instance's time plus two more things: the gateway's own work, and the hop. The hop is the call from the gateway to the instance over the network.</figcaption>
+</figure>
+<p>The gateway's view is what the visitor gets. Reading the two together says where the time is lost:</p>
+<ul>
+  <li>If both are high, the time is lost in the instances, or in something that they wait for.</li>
+  <li>If only the gateway's time is high, the time is lost in the gateway, or on the hop to an instance. The hop is the call from the gateway to the instance over the network.</li>
+</ul>
+
+<h2>"Too slow" is a line that somebody must choose</h2>
+<p>Say a latency graph shows a p95 of 400 ms. Is that bad? The graph cannot say. Somebody has to decide what "too slow" is.</p>
+<p>That is not a technical question. Google's book on running big systems, Site Reliability Engineering, calls such a limit a target, or an SLO (explained below). The book: "Choosing targets (SLOs) is not a purely technical activity because of the product and business implications". The book says to start from "what your users care about, not what you can measure" (<a href="https://sre.google/sre-book/service-level-objectives/">its chapter on service level objectives</a>). So the business decides, for its visitors.</p>
+<p>On a dashboard, the decision is drawn as a <strong>threshold</strong>: Grafana's word for a limit on a graph. For example, a latency graph gets a red line at 0.3 seconds. That number is only an example here. The right number comes from what the visitors of the shop accept.</p>
+<p>A team can also write such a limit down as a rule. Then the limit is a <strong>service level objective (SLO)</strong>: how good the service must be, in numbers. For example: "95 in 100 requests take less than 300 ms". The red line gives only the time, 300 ms. The SLO also says for how many of the requests: 95 in 100.</p>
+
+<p><strong>The choice: one limit, or one for each kind of request.</strong> One red line for every request is easy to read. But a payment calls a payment provider, so it may take longer than a read of the event list. A limit for each kind of request fits better. Its price is probably more work, because there are more limits to agree on and to keep up to date.</p>
+
+<h2>Traps</h2>
+<ul>
+  <li>If a developer improves a dashboard in the browser and never puts its JSON back into the file, the change is lost at Grafana's next start. Grafana then builds the dashboard from the file again.</li>
+  <li>If the red line lies above every value on the graph, it probably lies above the top of the axis too, and then it does not show. The reason: "By default, Grafana sets the range for the y-axis automatically based on the dataset" (<a href="https://grafana.com/docs/grafana/latest/panels-visualizations/visualizations/time-series/">Grafana, Time series</a>). So the line can look missing when it is there. A setting of the panel, "soft max", makes the axis reach further.</li>
+  <li>If latency is drawn only for the instances, nobody sees what the visitor gets. Only the gateway's timer measures that.</li>
+  <li>If a team puts the line where the shop's latency is today, the line says nothing about visitors. The SRE book: "Don't pick a target based on current performance".</li>
+</ul>
+
+<dl class="terms">
+  <dt>Provisioning</dt>
+  <dd>Grafana sets itself up from files at every start: the data source, and the dashboards. The dashboard lives in git and survives a restart.</dd>
+  <dt>Threshold</dt>
+  <dd>A limit that is set on a graph and drawn in it, such as a red line at 300 ms.</dd>
+  <dt>Service level objective (SLO)</dt>
+  <dd>A written limit for a signal, such as 95 in 100 requests under 300 ms. The business sets it; a red line on the dashboard shows it.</dd>
+</dl>
+
+<details>
+  <summary>FAQ (2 questions)</summary>
+  <p><strong>Must Grafana restart after a change in the dashboard file?</strong> Not always. Grafana "checks the filesystem for changes and updates dashboards as needed" (Grafana's docs). But the docs also warn: with some ways of sharing files, "for example, Docker bind mounts", the changes "might not reach Grafana". A bind mount is a folder of the laptop that a container shares. Ticket Drop's launcher shares the folder <code>monitoring/</code> with Grafana's container in such a way.</p>
+  <p>So if a change does not show, a restart of Grafana reads the file again. The docs name one more way: a setting of the second file, <code>updateIntervalSeconds</code>, of more than 10 seconds makes Grafana look at the folder on a timer.</p>
+  <p><strong>Do the later levels keep this dashboard?</strong> Yes, and it grows. Level 3 adds two graphs to it, and later levels add more.</p>
+</details>
+
+<h2>Check yourself</h2>
+<div id="quiz"></div>
+<p>Primary source: <a href="https://grafana.com/docs/grafana/latest/administration/provisioning/">Grafana, Provision Grafana</a>. Read "Data sources" and "Dashboards".</p>
+
+<hr>
+<footer class="lesson-footer">
+  <p>Previous: <a href="06-saturation.html">Saturation, the connection pool, CPU and memory</a>. Next: <a href="08-finding-the-bottleneck.html">Finding the bottleneck, with a guess, a load in steps and the part that is full</a>. <a href="index.html">All parts of level 2</a>.</p>
+</footer>
+</main>
+<script src="../assets/quiz.js"></script>
+<script>
+renderQuiz('quiz', [
+  {
+    q: 'A developer builds a dashboard in the web page of Grafana and never puts it in a file. The container of Grafana is removed and started again. What is left?',
+    options: [
+      'The dashboard, but without its red line',
+      'Nothing: the dashboard was in the container',
+      'The dashboard, rebuilt from numbers in Prometheus',
+    ],
+    correct: 1,
+    explain: 'Grafana kept the dashboard in its own database, inside its container. Only a dashboard in files comes back at every start. Prometheus stores numbers, not dashboards.',
+  },
+  {
+    q: 'A dashboard from files survives a restart. What else does provisioning buy a team?',
+    options: [
+      'A dashboard that keeps changes made in the browser',
+      'A dashboard that also stores the numbers it draws',
+      'A dashboard that is reviewed and shared like code',
+    ],
+    correct: 2,
+    explain: 'The files live in the repo: they are configuration as code. So a change to the dashboard is reviewed like a change to the code, and every laptop gets the same dashboard. A change that is made only in the browser is lost at the next start: that is the price. And a dashboard stores no numbers: Grafana asks Prometheus for them.',
+  },
+  {
+    q: 'A developer improves a provisioned dashboard in the browser and wants to keep the change. What must they do?',
+    options: [
+      'Click save: Grafana then writes the file',
+      'Put the changed JSON in the file',
+      'Nothing: Grafana keeps it in its database',
+    ],
+    correct: 1,
+    explain: 'A dashboard from a file can be changed in the browser, but not saved there: Grafana shows "Cannot save provisioned dashboard" and offers the JSON as text. If that JSON never reaches the file, the change is lost at the next start, when Grafana builds the dashboard from the file again. Grafana writes no file itself.',
+  },
+  {
+    q: 'With the setting allowUiUpdates, a provisioned dashboard can be saved in the browser. Where does that change go, and how long does it last?',
+    options: [
+      'Into the file in the repo, where it lasts',
+      'Into the database of Grafana, until the file changes',
+      'Into the numbers of Prometheus, for fifteen days only',
+    ],
+    correct: 1,
+    explain: 'With that setting, Grafana saves the change in its own database, not in the file. And when the file changes, "Grafana always overwrites the database dashboard with the one from the provisioning file". So the file stays the place for every change that must last. Prometheus stores numbers, not dashboards.',
+  },
+  {
+    q: 'Grafana and Prometheus run in two containers on one Docker network. The data source file gives localhost as the address of Prometheus. What does Grafana call?',
+    options: [
+      'Its own container, where Prometheus does not run',
+      'The laptop, where Prometheus has its port open',
+      'The container of Prometheus, by a short name',
+    ],
+    correct: 0,
+    explain: 'Inside a container, localhost is the container itself. So the call reaches neither the laptop nor the other container. On a shared Docker network, a container reaches another one by its name on that network. The NexEd page gives that name for Prometheus.',
+  },
+  {
+    q: 'Why give the data source an id in its file, and not let Grafana make one up?',
+    options: [
+      'Grafana refuses a file without an id',
+      'The dashboard file must name that id',
+      'Prometheus checks the id at every fetch',
+    ],
+    correct: 1,
+    explain: 'Each panel of the dashboard names its data source by its id. If Grafana generates the id, the dashboard file cannot know it in advance. Grafana accepts a file without an id, and Prometheus never sees the id.',
+  },
+  {
+    q: 'A dashboard has graphs for the requests per second, for the p95 and for the 5xx responses, each at the gateway and in the instances. Which golden signal has no graph?',
+    options: [
+      'Traffic',
+      'Saturation',
+      'Errors',
+    ],
+    correct: 1,
+    explain: 'Requests per second are the traffic, the p95 is the latency, and the 5xx responses are the errors. Saturation asks how close something is to running out: the database connection pool, the CPU, the memory. Without those graphs, nobody sees which part is full.',
+  },
+  {
+    q: 'The p95 at the gateway is high, and the p95 in the instances stays low. Where is the time lost?',
+    options: [
+      'In the gateway, or on its way to instances',
+      'In the database, while the instances wait for it',
+      'In the browser, before the request is even sent',
+    ],
+    correct: 0,
+    explain: 'The timer of an instance includes its wait for the database, so a slow database would show in the instances too. What the gateway measures on top is its own work and the hop to an instance.',
+  },
+  {
+    q: 'The p95 is high at the gateway, and just as high in the instances. Where is the time lost?',
+    options: [
+      'In the gateway, before it passes requests on',
+      'In the instances, or what they wait for',
+      'On the network between browser and the gateway',
+    ],
+    correct: 1,
+    explain: 'The timer of an instance runs inside the timer of the gateway. If both are high, the time is lost inside the instances, or in something that they wait for, such as the database. The gateway and the hop add little on top.',
+  },
+  {
+    q: 'Latency is drawn only for the instances, not for the gateway. Which time is then on no graph?',
+    options: [
+      'What the visitor gets: gateway and hop included',
+      'What an instance needs, its database query included',
+      'What the slowest endpoint of an instance needs',
+    ],
+    correct: 0,
+    explain: 'Only the timer of the gateway runs from the request coming in to the response going out. That is what the visitor gets. The timer of an instance leaves out the work of the gateway and the hop to the instance.',
+  },
+  {
+    q: 'Who decides where the line for "too slow" goes?',
+    options: [
+      'The developers: it is what the shop achieves',
+      'Grafana: it has a default line for latency',
+      'The business: it is about what visitors accept',
+    ],
+    correct: 2,
+    explain: 'Where waiting starts to hurt is a question about visitors, so the business answers it. The line on the dashboard only shows that choice. It is not what the shop happens to achieve today, and Grafana has no line of its own.',
+  },
+  {
+    q: 'A team measures a p95 of 280 ms today, and so it puts its line for "too slow" at 300 ms. What is wrong with that?',
+    options: [
+      'The line should lie far above the p95',
+      'The line belongs to the p50 graph only',
+      'The line follows the shop, not its visitors',
+    ],
+    correct: 2,
+    explain: 'A line that is put where the latency is today says nothing about what visitors accept. The SRE book: "Don\'t pick a target based on current performance". Start from what the visitors care about. A line far above the p95, or on the p50, would follow the numbers of the shop in the same way.',
+  },
+  {
+    q: 'What does a service level objective (SLO) say that a red line on a graph does not?',
+    options: [
+      'For how many requests the limit must hold',
+      'Which developer has to fix the slow requests',
+      'How fast the shop is at this moment',
+    ],
+    correct: 0,
+    explain: 'A red line gives only a time, such as 300 ms. An SLO is a written rule that also says for how many of the requests that time must hold, such as 95 in 100.',
+  },
+  {
+    q: 'A latency graph has a threshold at 300 ms, but shows no red line. The highest value on the graph is 40 ms. What is the most likely reason?',
+    options: [
+      'The threshold was lost when Grafana was last restarted',
+      'The line lies above the top of the axis',
+      'The line is drawn only for the gateway graph',
+    ],
+    correct: 1,
+    explain: 'By default, Grafana fits the range of the axis to the values. With values up to 40 ms, the axis probably ends far below 300 ms, so the line lies outside the graph. It can look missing when it is there. The threshold is part of the dashboard file, so a restart does not lose it.',
+  },
+  {
+    q: 'A team replaces its one limit for "too slow" with a limit for each kind of request. What is the price?',
+    options: [
+      'More limits to agree on and keep current',
+      'Nothing: more limits only make the dashboard better',
+      'Slower requests: every limit must be checked first',
+    ],
+    correct: 0,
+    explain: 'A limit for each kind of request fits better: a payment may take longer than a read of a list. But every limit is a decision of the business, and each must be kept up to date. So more limits are more work. A limit is only a line on a graph: it does not slow a request.',
+  },
+  {
+    q: 'A graph draws the connections in use as one line: the sum over three instances, each with a pool of 10. It shows 12 of 30. What can that line hide?',
+    options: [
+      'A database that has run out of memory',
+      'One instance at 10 of 10, others idle',
+      'A pool that is larger than its maximum',
+    ],
+    correct: 1,
+    explain: 'A sum hides how the number is spread. 12 of 30 can be 4 in each pool. It can also be one pool at 10 of 10, with requests waiting, and two pools at 1. A line for each instance shows which one is full. The price is more lines on the graph, which makes it harder to read.',
+  },
+  {
+    q: 'A developer keeps the dashboard file in a folder outside monitoring/, and names that folder in the settings. Grafana runs in a container. What happens?',
+    options: [
+      'Grafana cannot read the file from there',
+      'Grafana copies the file into its container',
+      'Grafana finds the file by its name',
+    ],
+    correct: 0,
+    explain: 'Grafana runs in a container, and a container sees only the folders that are shared with it. The NexEd page says which one that is: the folder monitoring/ of the repo, as /monitoring inside the container. A file outside that folder does not exist for Grafana.',
+  },
+]);
+</script>
+</body>
+</html>

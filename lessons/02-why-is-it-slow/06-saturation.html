@@ -1,0 +1,264 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Saturation, the connection pool, CPU and memory: Why Is It Slow?, level 2</title>
+<link rel="stylesheet" href="../assets/style.css">
+<link rel="stylesheet" href="../assets/diagrams.css">
+</head>
+<body>
+<main>
+<header class="lesson-header">
+  <p class="kicker">Level 2, Why Is It Slow? &middot; part 6 of 10 &middot; about 15 minutes</p>
+  <h1>Saturation, the connection pool, CPU and memory</h1>
+</header>
+<p class="steps" data-steps="2 3">You need this for: steps 2 and 3 of level 2.</p>
+
+
+<h2>The problem: what can run out?</h2>
+<p>Saturation is one of the four things to measure first: how close is something to running out (<a href="02-the-four-golden-signals.html">Part 2</a>)? But what can run out in Ticket Drop?</p>
+<p>An instance of the app uses three things that have a limit: processor time (CPU), memory, and its database connections. The database connections are the least known of the three, so this part starts with them.</p>
+
+<h2>What a connection pool is</h2>
+<p>To talk to Postgres, an app needs an open connection. Opening one takes time: the two sides set up a network channel and the database checks the login. If an app opened a connection for every request, it would waste that time on each request.</p>
+<p>So an app opens a few connections once and keeps them open. That set is a <strong>connection pool</strong>. A request borrows a connection for its work with the database, and gives it back when it is done.</p>
+<figure class="diagram">
+<svg viewBox="0 0 640 190" role="img" aria-labelledby="d7-title">
+  <title id="d7-title">One instance with a connection pool of 10 connections. Requests 1 to 10 hold all 10 connections, which lead to Postgres. Requests 11, 12 and 13 wait in the instance for a free connection.</title>
+  <defs>
+    <marker id="d7-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" class="dg-arrow" />
+    </marker>
+  </defs>
+  <rect x="10" y="12" width="424" height="166" rx="4" class="dg-soft" />
+  <text x="24" y="32" class="dg-muted">one instance</text>
+
+  <text x="84" y="56" text-anchor="middle" class="dg-bad">these wait</text>
+  <rect x="24" y="64" width="120" height="26" rx="2" class="dg-box-bad" />
+  <text x="84" y="82" text-anchor="middle" class="dg-text">request 11</text>
+  <rect x="24" y="98" width="120" height="26" rx="2" class="dg-box-bad" />
+  <text x="84" y="116" text-anchor="middle" class="dg-text">request 12</text>
+  <rect x="24" y="132" width="120" height="26" rx="2" class="dg-box-bad" />
+  <text x="84" y="150" text-anchor="middle" class="dg-text">request 13</text>
+  <path d="M 144 111 L 186 111" class="dg-line dg-dashed" marker-end="url(#d7-arrow)" />
+
+  <rect x="188" y="52" width="232" height="114" rx="4" class="dg-core" />
+  <text x="304" y="74" text-anchor="middle" class="dg-label">The pool: 10 connections</text>
+  <rect x="206" y="86" width="16" height="20" rx="2" class="dg-box" />
+  <rect x="226" y="86" width="16" height="20" rx="2" class="dg-box" />
+  <rect x="246" y="86" width="16" height="20" rx="2" class="dg-box" />
+  <rect x="266" y="86" width="16" height="20" rx="2" class="dg-box" />
+  <rect x="286" y="86" width="16" height="20" rx="2" class="dg-box" />
+  <rect x="306" y="86" width="16" height="20" rx="2" class="dg-box" />
+  <rect x="326" y="86" width="16" height="20" rx="2" class="dg-box" />
+  <rect x="346" y="86" width="16" height="20" rx="2" class="dg-box" />
+  <rect x="366" y="86" width="16" height="20" rx="2" class="dg-box" />
+  <rect x="386" y="86" width="16" height="20" rx="2" class="dg-box" />
+  <text x="304" y="128" text-anchor="middle" class="dg-accent">all 10 in use</text>
+  <text x="304" y="150" text-anchor="middle" class="dg-muted">requests 1 to 10 hold them</text>
+
+  <path d="M 420 109 L 478 109" class="dg-line" marker-end="url(#d7-arrow)" />
+  <rect x="480" y="74" width="150" height="70" rx="10" class="dg-box" />
+  <text x="555" y="104" text-anchor="middle" class="dg-label">Postgres</text>
+  <text x="555" y="124" text-anchor="middle" class="dg-muted">runs their queries</text>
+</svg>
+<figcaption>Each instance has a pool of 10 database connections. Requests 1 to 10 each borrow one connection. Request 11 finds no free connection, so it waits until one of requests 1 to 10 gives its connection back.</figcaption>
+</figure>
+<p>In Ticket Drop, each instance has a pool of at most 10 connections: a line in the app's settings file sets that size. 10 is also the default of HikariCP, the app's pool library (<a href="https://github.com/brettwooldridge/HikariCP">HikariCP's README</a>). The size is a setting, so it can be changed.</p>
+<p>When all 10 connections are in use, the next request waits for a free one. After 30 seconds of waiting, the pool gives up and the request gets an error. Those 30 seconds are a default too.</p>
+
+<h2>The numbers of a pool</h2>
+<p>Micrometer, the library that counts inside a Spring Boot app (<a href="01-metrics.html">Part 1</a>), measures each pool without any code. It gives several numbers. Spring Boot's docs name gauges for "the currently active, idle, maximum allowed, and minimum allowed connections in the pool" (<a href="https://docs.spring.io/spring-boot/reference/actuator/metrics.html">Spring Boot reference, Metrics</a>). A gauge is a number that goes up and down. The pool library adds more numbers: the requests that wait for a connection, how long they waited, and how many gave up. HikariCP's code names them "Pending threads", "Connection acquire time" and "Connection timeout total count". In an app like Ticket Drop's, a request runs on a thread of its own, so a pending thread is a request that waits.</p>
+<p>Which of these numbers go on a dashboard is your choice (<a href="07-a-dashboard-from-files.html">Part 7</a>). Three of them are read together:</p>
+<div class="table-scroll">
+<table>
+  <tr><th>The number</th><th>What it counts</th></tr>
+  <tr><td>In use</td><td>The connections that requests hold right now. The docs call them active</td></tr>
+  <tr><td>Waiting</td><td>The requests that wait for a free connection</td></tr>
+  <tr><td>Maximum</td><td>The pool's size: 10 by default</td></tr>
+</table>
+</div>
+<p>How to read them together:</p>
+<div class="table-scroll">
+<table>
+  <tr><th>In use</th><th>Waiting</th><th>What it means</th></tr>
+  <tr><td>3 of 10</td><td>0</td><td>The pool has room</td></tr>
+  <tr><td>10 of 10</td><td>0</td><td>The pool is full, and it just keeps up</td></tr>
+  <tr><td>10 of 10</td><td>40</td><td>The pool is full, and 40 requests wait in line</td></tr>
+</table>
+</div>
+<p>The word <strong>saturation</strong> has two meanings here. Among the four golden signals, saturation means how full something is. Brendan Gregg, a performance engineer, splits that meaning in two in his USE method. USE stands for utilization, saturation and errors. Utilization is how much of a resource is in use, such as 10 of 10 connections. Saturation is the work that waits for the resource, such as the 40 waiting requests (<a href="https://www.brendangregg.com/usemethod.html">The USE Method</a>).</p>
+<p>Of the three numbers in the table above, "in use" shows the utilization, and "waiting" shows the saturation.</p>
+
+<h2>CPU and memory</h2>
+<ul>
+  <li><p><strong>CPU:</strong> how busy the app keeps the processors, as a number from 0 to 1. A value of 0 means that no processor ran the app just now. A value of 1 means that all processors ran the app all the time (<a href="https://docs.oracle.com/en/java/javase/25/docs/api/jdk.management/com/sun/management/OperatingSystemMXBean.html#getProcessCpuLoad()">Java's docs</a>). This page writes the value as a percentage: 0.05 is 5%.</p>
+  <p>Micrometer gives two such numbers. One is for the app's own process. The other is for the whole machine, with every other program that runs on it: Micrometer's code calls it the CPU usage "of the system the application is running in".</p>
+  <p>An example: three instances and the load test run on one laptop. The number for the machine is then the same for all three instances, and it includes the load test. Only the number for the process shows one instance.</p></li>
+  <li><p><strong>Memory:</strong> the heap in use. The heap is the part of the memory where a Java app keeps its objects.</p>
+  <p>Micrometer also gives a maximum for this memory. Its code describes that number as the "maximum amount of memory in bytes that can be used for memory management". In plain words: the most memory that the app may use there. The heap runs out when the heap in use comes close to its maximum.</p></li>
+</ul>
+<p>Micrometer measures all of these without any code, and all are gauges too.</p>
+<p>The CPU is most useful next to the pool. Together they answer one question: is the instance busy, or is it waiting?</p>
+<div class="table-scroll">
+<table>
+  <tr><th>CPU</th><th>Pool</th><th>What the instance is doing</th></tr>
+  <tr><td>High</td><td>Has room</td><td>It works at its limit. More instances would help, if they get processors of their own</td></tr>
+  <tr><td>Low</td><td>Full, and requests wait</td><td>It waits: its requests stand in line for a connection. More processors would not help. Whether more connections would help depends on why the pool is full (Traps, below)</td></tr>
+</table>
+</div>
+<p>An example with made-up numbers: an instance's CPU is at 5% while 40 requests wait for its connections. Then the instance is not busy. It waits, and its requests wait with it.</p>
+
+<h2>What these numbers cannot show</h2>
+<p>None of these numbers comes from the database. Prometheus, the tool that collects the numbers, fetches them from the instances and the gateway, not from Postgres (<a href="04-prometheus-and-grafana.html">Part 4</a>).</p>
+<p>So the pool's graphs are the only ones that say anything about what lies behind an instance. They show that requests wait for a connection. They do not show what the requests that hold the connections do all that time. It can be a query in the database. It can also be a call to another service that a request makes while it keeps its connection.</p>
+
+<h2>Traps</h2>
+<ul>
+  <li>If a developer reads "10 of 10 in use" as "the pool is too small", they may fix the wrong thing. A pool is full when it has too few connections, or when each request keeps its connection too long. The pool's three numbers cannot tell these two causes apart (<a href="09-an-index.html">Part 9</a>).</li>
+  <li>If a dashboard has graphs for CPU and memory but none for the pool, the shop can be slow while every graph looks calm.</li>
+</ul>
+
+<dl class="terms">
+  <dt>Connection pool</dt>
+  <dd>A fixed set of open database connections that an instance shares out: HikariCP, 10 by default. A request with no free connection waits.</dd>
+  <dt>Saturation</dt>
+  <dd>How full a resource is: the word of the four golden signals. The USE method splits it in two. Utilization is how much of the resource is in use: 10 of 10 connections. Saturation is the work that waits for it: the requests waiting for a connection.</dd>
+</dl>
+
+<details>
+  <summary>FAQ (3 questions)</summary>
+  <p><strong>We use PHP or Node.js at work. Is there a pool there?</strong> In PHP, usually not. A script opens its own connection, and "PHP will automatically close the connection when your script ends". PHP can also keep connections open between scripts: its "persistent connections" are "cached and re-used" (<a href="https://www.php.net/manual/en/pdo.connections.php">PHP manual</a>).</p>
+  <p>In Node.js, yes: the Postgres library node-postgres has a pool, <code>pg.Pool</code> (<a href="https://node-postgres.com/features/pooling">node-postgres</a>).</p>
+  <p><strong>What happens to a request that waits too long for a connection?</strong> After 30 seconds the pool gives up: "a SQLException will be thrown" (HikariCP's README). A SQLException is Java's error for a failed database call.</p>
+  <p>So a request can wait many seconds for a connection and still get its response. Such a request shows on a dashboard as high latency, not as an error.</p>
+  <p><strong>Do the later levels keep one pool for each instance?</strong> No. At level 3, the shop gets a second database that only serves reads. An instance that talks to two databases has a pool for each of them.</p>
+</details>
+
+<h2>Check yourself</h2>
+<div id="quiz"></div>
+<p>Primary source: <a href="https://github.com/brettwooldridge/HikariCP">HikariCP's README</a>. Read the settings <code>maximumPoolSize</code>, the pool's size of 10, and <code>connectionTimeout</code>, the 30 seconds of waiting.</p>
+
+<hr>
+<footer class="lesson-footer">
+  <p>Previous: <a href="05-a-metric-line-and-promql.html">A metric line and PromQL, asking Prometheus a question</a>. Next: <a href="07-a-dashboard-from-files.html">A dashboard from files, with a line for "too slow"</a>. <a href="index.html">All parts of level 2</a>.</p>
+</footer>
+</main>
+<script src="../assets/quiz.js"></script>
+<script>
+renderQuiz('quiz', [
+  {
+    q: 'Why does an app keep a few database connections open, and not open a new one for each request?',
+    options: [
+      'A database allows each app only ten connections',
+      'Opening a connection takes time on each request',
+      'An open connection keeps earlier query results cached',
+    ],
+    correct: 1,
+    explain: 'To open a connection, the two sides set up a network channel and the database checks the login. A pool pays that time once, and each request borrows a connection that is already open. The ten is the maximum of the pool, not a limit of the database. And a connection keeps no results of earlier queries: each query runs again.',
+  },
+  {
+    q: 'Request 11 arrives while requests 1 to 10 hold all 10 connections. What happens to it?',
+    options: [
+      'It waits until a connection comes back',
+      'The pool opens an eleventh connection now',
+      'It fails at once with an error',
+    ],
+    correct: 0,
+    explain: 'The pool never grows past its maximum. The request waits for a free connection, and gets an error only if none comes free within 30 seconds, the default.',
+  },
+  {
+    q: 'A pool shows: in use 10, maximum 10, waiting 0. What does that mean?',
+    options: [
+      'The pool is too small for the load',
+      'The pool is full, and just keeps up',
+      'The pool is broken: nothing can wait there',
+    ],
+    correct: 1,
+    explain: 'All connections are in use, but no request waits for one. So the pool is full and still keeps up. That is not yet too small, and nothing is broken. Only when requests wait does the pool hold work back.',
+  },
+  {
+    q: 'A pool has 10 of 10 connections in use, and 40 requests wait for one. In the words of the USE method, what are the 40 waiting requests?',
+    options: [
+      'The utilization',
+      'The saturation',
+      'The errors',
+    ],
+    correct: 1,
+    explain: 'The USE method splits "how full" in two. Utilization is how much of the resource is in use: 10 of 10 connections. Saturation is the work that waits for the resource: the 40 requests. Among the four golden signals, the word saturation covers both.',
+  },
+  {
+    q: 'A pool shows: in use 10, maximum 10, waiting 40. The CPU of its instance is at 5%. What is the instance doing?',
+    options: [
+      'Working at its limit on the requests',
+      'Refusing the requests that it cannot handle',
+      'Waiting for a connection, with little work',
+    ],
+    correct: 2,
+    explain: 'All 10 connections are in use and 40 requests wait for one, while the processors idle. So the instance waits, and more processors would not help: processor time is not what its requests lack. Nothing is refused: the requests stand in line.',
+  },
+  {
+    q: 'The CPU of every instance is high, and every pool has room. Which change would help?',
+    options: [
+      'More instances, on more machines',
+      'A bigger pool of connections',
+      'A longer wait before errors',
+    ],
+    correct: 0,
+    explain: 'High CPU with room in the pool means that the instances work at their limit. More instances share that work, if they get processors of their own. A bigger pool changes nothing here: the pool has free connections already. And a longer wait only hides errors.',
+  },
+  {
+    q: 'The graphs of a pool show: in use 10 of 10, waiting 40. Which conclusion goes too far?',
+    options: [
+      'Requests are waiting in line for a connection',
+      'The pool holds no free connection right now',
+      'The database is too slow for this load',
+    ],
+    correct: 2,
+    explain: 'The numbers of a pool come from the instance, not from the database. They show that the pool is full and that requests wait. They do not show what the requests that hold the connections do all that time: a slow query, or a call to another service that they make while they keep a connection. So the reason is still open.',
+  },
+  {
+    q: 'A developer sees "10 of 10 in use" and doubles the size of the pool. Which question did they skip?',
+    options: [
+      'Whether Grafana draws the right maximum line',
+      'Whether requests keep their connections too long',
+      'Whether the gateway has its own pool',
+    ],
+    correct: 1,
+    explain: 'A pool is full for one of two reasons: it has too few connections, or each request keeps its connection too long. The three numbers of the pool cannot tell the two apart. If the requests are slow in the database, a bigger pool only lets more slow requests in.',
+  },
+  {
+    q: 'A shop is slow because requests wait for database connections. Its dashboard has graphs for CPU and memory, and none for the pool. What do the graphs show?',
+    options: [
+      'Calm lines: nothing looks wrong',
+      'High CPU: waiting costs work',
+      'High memory: the pool grows',
+    ],
+    correct: 0,
+    explain: 'A request that waits for a connection does not keep a processor busy, and a pool never grows past its maximum. So the graphs for CPU and memory look calm while visitors wait. The pool needs a graph of its own.',
+  },
+  {
+    q: 'A request waits 20 seconds for a connection and then gets its response. The pool has its default settings. How does this request show on a dashboard?',
+    options: [
+      'As an error: it waited too long',
+      'As latency: slow, but it never failed',
+      'Not at all: waiting is not counted',
+    ],
+    correct: 1,
+    explain: 'By default the pool gives up only after 30 seconds. A request that gets a connection before that is slow, but it succeeds. So waiting for the pool shows first in the latency, and in the errors only when the wait passes the limit.',
+  },
+  {
+    q: 'A graph shows that an instance has 200 MB of heap in use. What else must you know to read that number as saturation?',
+    options: [
+      'How much heap the instance may use at most',
+      'How much heap the instance used an hour ago',
+      'How many requests the instance handles in each second',
+    ],
+    correct: 0,
+    explain: 'Saturation asks how close something is to running out. So the heap in use needs its maximum next to it: 200 MB of 250 MB is nearly full, and 200 MB of 2,000 MB is not. What the heap was an hour ago, or how many requests come in, does not say how much room is left.',
+  },
+]);
+</script>
+</body>
+</html>

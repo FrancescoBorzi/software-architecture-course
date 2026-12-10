@@ -1,0 +1,209 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Where the cache lives, local or shared: Cheap Wins First, level 3</title>
+<link rel="stylesheet" href="../assets/style.css">
+<link rel="stylesheet" href="../assets/diagrams.css">
+</head>
+<body>
+<main>
+<header class="lesson-header">
+  <p class="kicker">Level 3, Cheap Wins First &middot; part 3 of 12 &middot; about 11 minutes</p>
+  <h1>Where the cache lives, local or shared</h1>
+</header>
+<p class="steps" data-steps="2">You need this for: step 2 of level 3.</p>
+
+<h2>The problem: three instances, three caches</h2>
+<p>Ticket Drop runs three instances of the app (level 1). Say each instance keeps a cache in its own memory. Then there are three caches, and each one stores and removes its entries on its own.</p>
+<p>Seat 12 is sold on instance 1. Instance 1 removes the seat map from its own cache: that is invalidation (<a href="02-when-a-cache-forgets.html">Part 2</a>). But instances 2 and 3 hear nothing of the sale, because nothing connects the instances but the database. So their caches still hold the old seat map, with seat 12 free.</p>
+<p>Until those old entries leave the caches, seat 12 shows as sold or as free, depending on which instance answers.</p>
+
+<h2>The idea: decide where the cache lives</h2>
+<ul>
+  <li>A <strong>local cache</strong>: each instance keeps its own cache, in its own memory. A local cache is also called an in-memory cache: it lives in the memory of the app itself. <a href="https://github.com/ben-manes/caffeine">Caffeine</a> is an example: a Java library that keeps its entries in the app's memory. It removes them by itself, when their time is over or the cache is full (<a href="04-caching-in-spring.html">Part 4</a>).</li>
+  <li>A <strong>shared cache</strong>: one cache that every instance uses, on a server of its own. A shared cache is also called a distributed cache. <a href="https://redis.io/docs/latest/">Redis</a> is an example. It keeps its data in memory too, but on a server of its own, which many apps can use at once.</li>
+</ul>
+<figure class="diagram">
+<svg viewBox="0 0 640 200" role="img" aria-labelledby="c3-title">
+  <title id="c3-title">Left, a local cache in each instance: seat 12 is sold on instance 1, whose cache says sold, while the caches of instances 2 and 3 still say free. Right, one shared cache: three instances all ask one cache, for example Redis, which says sold, at the cost of a call over the network for every read.</title>
+  <defs>
+    <marker id="c3-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" class="dg-arrow" />
+    </marker>
+  </defs>
+  <text x="150" y="20" text-anchor="middle" class="dg-label">A local cache in each instance</text>
+  <rect x="10" y="34" width="90" height="70" rx="4" class="dg-box" />
+  <text x="55" y="58" text-anchor="middle" class="dg-text">instance 1</text>
+  <text x="55" y="80" text-anchor="middle" class="dg-good">12: sold</text>
+  <rect x="105" y="34" width="90" height="70" rx="4" class="dg-box" />
+  <text x="150" y="58" text-anchor="middle" class="dg-text">instance 2</text>
+  <text x="150" y="80" text-anchor="middle" class="dg-bad">12: free</text>
+  <rect x="200" y="34" width="90" height="70" rx="4" class="dg-box" />
+  <text x="245" y="58" text-anchor="middle" class="dg-text">instance 3</text>
+  <text x="245" y="80" text-anchor="middle" class="dg-bad">12: free</text>
+  <text x="150" y="128" text-anchor="middle" class="dg-muted">Seat 12 was sold on instance 1.</text>
+  <text x="150" y="146" text-anchor="middle" class="dg-muted">Instances 2 and 3 still say "free".</text>
+
+  <line x1="320" y1="10" x2="320" y2="190" class="dg-lifeline" />
+
+  <text x="490" y="20" text-anchor="middle" class="dg-label">One shared cache</text>
+  <rect x="350" y="34" width="90" height="36" rx="4" class="dg-box" />
+  <text x="395" y="57" text-anchor="middle" class="dg-text">instance 1</text>
+  <rect x="445" y="34" width="90" height="36" rx="4" class="dg-box" />
+  <text x="490" y="57" text-anchor="middle" class="dg-text">instance 2</text>
+  <rect x="540" y="34" width="90" height="36" rx="4" class="dg-box" />
+  <text x="585" y="57" text-anchor="middle" class="dg-text">instance 3</text>
+  <path d="M 395 70 L 460 106" class="dg-line" marker-end="url(#c3-arrow)" />
+  <path d="M 490 70 L 490 106" class="dg-line" marker-end="url(#c3-arrow)" />
+  <path d="M 585 70 L 520 106" class="dg-line" marker-end="url(#c3-arrow)" />
+  <rect x="410" y="108" width="160" height="44" rx="10" class="dg-core" />
+  <text x="490" y="127" text-anchor="middle" class="dg-label">Redis</text>
+  <text x="490" y="144" text-anchor="middle" class="dg-good">12: sold</text>
+  <text x="490" y="172" text-anchor="middle" class="dg-muted">After a sale, one entry to remove.</text>
+  <text x="490" y="189" text-anchor="middle" class="dg-muted">Every read is a call over the network.</text>
+</svg>
+<figcaption>Seat 12 was sold on instance 1. With a local cache in each instance, only instance 1 knows it: instances 2 and 3 still say "free". With one shared cache, such as Redis, all three instances see the sale, but each read costs a call over the network.</figcaption>
+</figure>
+
+<h2>The choice: what each one costs</h2>
+<div class="table-scroll">
+<table>
+  <tr><th></th><th>Local cache</th><th>Shared cache</th></tr>
+  <tr><td>A read</td><td>From the instance's own memory</td><td>A call over the network</td></tr>
+  <tr><td>After a write that invalidates</td><td>Only the instance that handled the write removes its entry</td><td>The entry is gone for every instance</td></tr>
+  <tr><td>With a TTL</td><td>The TTL limits how long the other instances stay stale, so it must be short</td><td>The TTL only has to catch a write that forgot to remove the entry (<a href="02-when-a-cache-forgets.html">Part 2</a>), so it can be long</td></tr>
+  <tr><td>Without a TTL</td><td>The other instances stay stale until they restart, or until they handle a write to that entry themselves</td><td>No instance stays stale, as long as every write removes the entry</td></tr>
+  <tr><td>What to run</td><td>Nothing new</td><td>A cache server, which can be down</td></tr>
+</table>
+</div>
+<p>The rows lead to a rule of thumb. A local cache fits when a result may be a little stale, and no extra server is wanted. A shared cache fits when all instances must give the same result, and an extra server is fine.</p>
+
+<h2>A third way: a local cache, and a message to every instance</h2>
+<p>In this third way, each instance keeps its local cache. When a seat changes, every instance gets a message and removes its own entry. So this way lies in between: the reads stay as fast as with a local cache, and an invalidation reaches every instance.</p>
+<p>Something has to carry that message. Two examples:</p>
+<ul>
+  <li><p><strong>Postgres, with <code>LISTEN</code> and <code>NOTIFY</code>.</strong> <code>NOTIFY</code> sends a message on a channel. Every database connection that ran <code>LISTEN</code> on that channel gets the message (<a href="https://www.postgresql.org/docs/18/sql-notify.html">PostgreSQL docs</a>). So each instance keeps one connection open that listens on the channel.</p>
+  <p>Either the code that changes a seat sends the message, or a trigger sends it. A trigger is code that the database runs by itself when a row changes.</p></li>
+  <li><strong>Redis, with Pub/Sub</strong>, short for publish and subscribe. Each instance subscribes to a channel, and gets every message that is published on it.</li>
+</ul>
+<p>This third way costs more code. And a message can get lost. Postgres sends a message only to each connection that "has previously executed <code>LISTEN</code>". Redis delivers a message "at-most-once". Its docs say what that means: "If the subscriber is unable to handle the message (for example, due to an error or a network disconnect) the message is forever lost" (<a href="https://redis.io/docs/latest/develop/pubsub/">Redis docs</a>).</p>
+<p>So if an instance's connection drops for a moment, that instance never gets the messages that were sent in that moment. That is why the TTL stays, as the safety net.</p>
+
+<h2>Traps</h2>
+<ul>
+  <li>If a developer tries a local cache with one instance only, it looks perfect: the instance that handles the sale also answers the next read. The stale seat map shows only with two or more instances.</li>
+</ul>
+
+<dl class="terms">
+  <dt>Local cache</dt>
+  <dd>A cache in each instance's memory, for example Caffeine. Reads are fastest, but after a change each instance removes only its own entry, unless a message tells the others.</dd>
+  <dt>Shared cache</dt>
+  <dd>One cache that all instances use, on a server of its own, for example Redis. A removed entry is gone for all instances, but every read is a call over the network.</dd>
+</dl>
+
+<details>
+  <summary>FAQ (2 questions)</summary>
+  <p><strong>What happens when the shared cache's server is down?</strong> By default, Spring's cache error handler throws each error of the cache back to the caller (<a href="https://docs.spring.io/spring-framework/reference/integration/cache/annotations.html">Spring reference</a>). So with Spring's default settings, a cached read then fails, though the database is fine.</p>
+  <p>Microsoft's guidance asks for more: an app "should be able to continue functioning if the shared cache is unavailable".</p>
+  <p>Spring offers one way to keep going: the app sets <code>LoggingCacheErrorHandler</code> as its cache error handler instead. This handler logs the error and ignores it (<a href="https://docs.spring.io/spring-framework/docs/current/javadoc-api/org/springframework/cache/interceptor/LoggingCacheErrorHandler.html">Spring's javadoc</a>). A failed lookup then counts as a miss, so the read asks the database. Spring's source code says that this "simulates a cache miss in case of error" (<a href="https://github.com/spring-projects/spring-framework/blob/main/spring-context/src/main/java/org/springframework/cache/interceptor/AbstractCacheInvoker.java">AbstractCacheInvoker</a>, read in December 2026).</p>
+  <p><strong>Can an app have a local and a shared cache at once?</strong> Yes. Microsoft's guidance names it: "a local, private cache in each instance", together with the shared cache. A read then looks "first in its local cache, then in the shared cache, and finally in the original data store".</p>
+</details>
+
+<h2>Check yourself</h2>
+<div id="quiz"></div>
+<p>Primary source: <a href="https://learn.microsoft.com/en-us/azure/architecture/best-practices/caching">Microsoft, Caching guidance</a>. Read "Private caching" and "Shared caching". The page says "private cache" for a local cache.</p>
+
+<hr>
+<footer class="lesson-footer">
+  <p>Previous: <a href="02-when-a-cache-forgets.html">When a cache forgets, TTL against invalidation</a>. Next: <a href="04-caching-in-spring.html">Caching in Spring, with @Cacheable and its proxy</a>. <a href="index.html">All parts of level 3</a>.</p>
+</footer>
+</main>
+<script src="../assets/quiz.js"></script>
+<script>
+renderQuiz('quiz', [
+{
+    q: 'Three instances each have a local cache with a TTL of 5 seconds. Seat 12 is sold on instance 1, which removes its own entry. What can instance 2 answer right after?',
+    options: [
+      'Seat 12 as sold: the removal reached every instance',
+      'An error: its entry no longer matches the database',
+      'Seat 12 as free: its entry is still there',
+    ],
+    correct: 2,
+    explain: 'Each local cache is in one instance\'s memory. So instance 1 can remove only its own entry. Instances 2 and 3 hear nothing of the sale, so each keeps its old seat map until the TTL of that entry is over.',
+  },
+  {
+    q: 'A team moves from a local cache to a shared cache in Redis. What does that cost?',
+    options: [
+      'A network call per read, and one more server',
+      'Stale results on the instances that missed a write',
+      'A cache of its own to fill per instance',
+    ],
+    correct: 0,
+    explain: 'A shared cache is on a server of its own. So every read is a call over the network, and that server can be down. The other two options are costs of a local cache.',
+  },
+  {
+    q: 'A web shop runs four instances. Each has a local cache with invalidation and no TTL. A price changes on instance 1. When do the other three instances show the new price?',
+    options: [
+      'At once, because instance 1 tells the other three',
+      'After a restart, or a write of their own',
+      'After a few seconds, when their entries time out',
+    ],
+    correct: 1,
+    explain: 'Only the instance that handled the write removes its entry. Nothing tells the other three, and without a TTL no entry times out. So each of them keeps the old price until it restarts, or until it handles a write to that entry itself.',
+  },
+  {
+    q: 'The code invalidates on every write. Why can the TTL of a shared cache then be longer than the TTL of local caches?',
+    options: [
+      'A shared cache has more memory to use',
+      'A shared cache needs no TTL at all',
+      'A removed entry is gone for every instance',
+    ],
+    correct: 2,
+    explain: 'In a shared cache there is one entry for all instances, so one removal is enough. With local caches, the TTL is all that limits how long the other instances stay stale, so it must be short. A shared cache still needs its TTL: it catches a write that forgot to remove the entry. Memory has nothing to do with it.',
+  },
+  {
+    q: 'Each instance keeps a local cache, and a message tells every instance to remove an entry. The connection of one instance drops for a moment. What happens to the messages that were sent in that moment?',
+    options: [
+      'That instance gets them later, in one batch',
+      'That instance never gets them: they are lost',
+      'The sender waits until that instance is back',
+    ],
+    correct: 1,
+    explain: 'Postgres sends a message only to connections that already listen, and Redis delivers a message at most once. Neither keeps a message for an instance that was away. So that instance keeps its stale entries, and only a TTL ends them. That is why the TTL stays.',
+  },
+  {
+    q: 'A developer adds a local cache with invalidation and tests it on a laptop, where one instance runs. Every test passes. What has the test not shown?',
+    options: [
+      'Whether a second read comes from the cache',
+      'Whether the entry is removed after a sale',
+      'What a second instance answers after a sale',
+    ],
+    correct: 2,
+    explain: 'With one instance, the instance that handles the sale also answers the next read, so the local cache looks perfect. The test does show that a second read is a hit, and that a sale removes the entry. The stale result shows only with two or more instances: the others still hold their old entries.',
+  },
+  {
+    q: 'A bank\'s app runs five instances. All five must show the same exchange rates at any moment, and the bank already runs a Redis server. Which way fits?',
+    options: [
+      'A local cache, with a very short TTL',
+      'A shared cache: one entry for all instances',
+      'A local cache, plus messages to every instance',
+    ],
+    correct: 1,
+    explain: 'With a shared cache, all five instances read the same entry. With local caches and a short TTL, the instances can still disagree for as long as that TTL. With messages, a lost message leaves one instance with its old rates. The costs of the shared cache are a network call per read and a server to run, and this bank already runs the server.',
+  },
+  {
+    q: 'Each instance keeps a local cache, and a message tells every instance to remove an entry. What does this way gain over a shared cache?',
+    options: [
+      'Reads stay in memory: no network call each',
+      'No message is ever lost on the way',
+      'It needs less code than a shared cache',
+    ],
+    correct: 0,
+    explain: 'The reads stay as fast as with a local cache: each instance answers from its own memory. And an invalidation still reaches every instance. The price is more code, and a message can get lost, so the TTL stays as the safety net.',
+  },
+]);
+</script>
+</body>
+</html>

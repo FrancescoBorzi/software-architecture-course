@@ -1,0 +1,343 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>A login that survives a change of instance, with sticky sessions, a shared session store or a signed cookie: Two of Everything, level 1</title>
+<link rel="stylesheet" href="../assets/style.css">
+<link rel="stylesheet" href="../assets/diagrams.css">
+</head>
+<body>
+<main>
+<header class="lesson-header">
+  <p class="kicker">Level 1, Two of Everything &middot; part 7 of 9 &middot; about 23 minutes</p>
+  <h1>A login that survives a change of instance, with sticky sessions, a shared session store or a signed cookie</h1>
+</header>
+<p class="steps" data-steps="6">You need this for: step 6 of level 1.</p>
+
+
+<h2>The problem: the next request reaches another instance</h2>
+<p>Say three instances of the app run behind a gateway. An instance is one running app. The gateway is the one address in front, and it sends each request to the next instance in turn (<a href="05-one-address-for-many-instances.html">Part 5</a>).</p>
+<p>Anna logs in, and instance 1 answers. Her next click goes to instance 2. Instance 2 has never seen her login, so it answers: log in first.</p>
+<p>The reason is the place where the login is kept. A session is the data that the server keeps about one visitor, and the browser's cookie holds only the id of that session (<a href="06-where-a-login-lives.html">Part 6</a>). By default, the session's data sits in the memory of the instance that made it.</p>
+<figure class="diagram">
+<svg viewBox="0 0 640 200" role="img" aria-labelledby="d14-title">
+  <title id="d14-title">Anna logs in, and the gateway sends that request to instance 1, which keeps user = Anna in its memory. Her next request, a hold, goes to instance 2. Instance 2 has nothing about Anna in its memory, and answers with status 401: log in first.</title>
+  <defs>
+    <marker id="d14-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" class="dg-arrow" />
+    </marker>
+  </defs>
+  <rect x="10" y="62" width="110" height="56" rx="4" class="dg-box" />
+  <text x="65" y="85" text-anchor="middle" class="dg-label">Anna</text>
+  <text x="65" y="103" text-anchor="middle" class="dg-muted">cookie: session id</text>
+  <path d="M 120 90 L 156 90" class="dg-line" marker-end="url(#d14-arrow)" />
+  <rect x="158" y="70" width="90" height="40" rx="4" class="dg-box" />
+  <text x="203" y="95" text-anchor="middle" class="dg-text">Gateway</text>
+
+  <path d="M 248 82 L 398 44" class="dg-line" marker-end="url(#d14-arrow)" />
+  <path d="M 248 98 L 398 136" class="dg-line" marker-end="url(#d14-arrow)" />
+  <rect x="400" y="14" width="150" height="52" rx="4" class="dg-box" />
+  <text x="475" y="36" text-anchor="middle" class="dg-label">instance 1</text>
+  <text x="475" y="54" text-anchor="middle" class="dg-good">memory: user = Anna</text>
+  <rect x="400" y="114" width="150" height="52" rx="4" class="dg-box-bad" />
+  <text x="475" y="136" text-anchor="middle" class="dg-label">instance 2</text>
+  <text x="475" y="154" text-anchor="middle" class="dg-bad">memory: nothing</text>
+
+  <text x="312" y="48" text-anchor="middle" class="dg-text">1. log in</text>
+  <text x="312" y="140" text-anchor="middle" class="dg-text">2. hold a seat</text>
+  <text x="595" y="136" text-anchor="middle" class="dg-bad">401</text>
+  <text x="595" y="152" text-anchor="middle" class="dg-muted">log in first</text>
+  <text x="320" y="190" text-anchor="middle" class="dg-bad">The gateway takes turns, so the second request goes to another instance.</text>
+</svg>
+<figcaption>Anna logs in, and the gateway sends that request to instance 1, which keeps "user = Anna" in its memory. The gateway takes turns, so her next request goes to instance 2. Instance 2 has nothing about Anna in its memory, and answers with status 401. Her cookie is fine: the session that it points to exists only inside instance 1.</figcaption>
+</figure>
+<p>It probably gets worse than one lost click. Instance 2 does not know Anna's session id. Its code asks for her session, finds none under her id, and so makes a new one (<a href="06-where-a-login-lives.html">Part 6</a>).</p>
+<p>Instance 2 sends her a cookie for that new session, with the same name as the old cookie. Her browser keeps only the newest cookie with that name. So instance 1 no longer finds her session either, and every later request gets status 401.</p>
+<p>There are three ways out. They differ in where the login lives.</p>
+
+<h2>Way 1: sticky sessions</h2>
+<p>With <strong>sticky sessions</strong>, the gateway sends each visitor to the same instance every time. The session stays in that instance's memory, and the app does not change. The gateway knows the visitor by a cookie that names the instance, or by the visitor's IP address.</p>
+<ul>
+  <li><strong>What it gives:</strong> nothing to store, and no change in the app.</li>
+  <li><strong>What it costs:</strong> when an instance stops, all its visitors lose their login. The load is spread less evenly, because a busy instance cannot hand its visitors to the others. And the instances stay stateful: each keeps in its memory what later requests need.</li>
+</ul>
+<p>The Twelve-Factor App is a set of rules for apps that run as a service. It is firm about this way: "Sticky sessions are a violation of twelve-factor and should never be used or relied upon" (<a href="https://12factor.net/processes">Processes</a>).</p>
+
+<h2>Way 2: a shared session store</h2>
+<p>With a <strong>shared session store</strong>, the sessions leave the memory of the instances. They live in a store that every instance can read. The cookie still holds only the id. Whichever instance gets Anna's request looks her session up in the shared session store.</p>
+<figure class="diagram">
+<svg viewBox="0 0 640 220" role="img" aria-labelledby="d15-title">
+  <title id="d15-title">Anna's browser sends a cookie with only her session id. The gateway sends the request to instance 3. Instance 3 looks the session up in the shared session store, and finds user = Anna. Instances 1 and 2 can read the same store.</title>
+  <defs>
+    <marker id="d15-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" class="dg-arrow" />
+    </marker>
+  </defs>
+  <rect x="10" y="80" width="110" height="56" rx="4" class="dg-box" />
+  <text x="65" y="103" text-anchor="middle" class="dg-label">Anna</text>
+  <text x="65" y="121" text-anchor="middle" class="dg-muted">cookie: session id</text>
+  <path d="M 120 108 L 156 108" class="dg-line" marker-end="url(#d15-arrow)" />
+  <rect x="158" y="88" width="90" height="40" rx="4" class="dg-box" />
+  <text x="203" y="113" text-anchor="middle" class="dg-text">Gateway</text>
+  <path d="M 248 118 L 298 164" class="dg-line" marker-end="url(#d15-arrow)" />
+  <rect x="300" y="26" width="96" height="34" rx="4" class="dg-box" />
+  <text x="348" y="48" text-anchor="middle" class="dg-text">instance 1</text>
+  <rect x="300" y="91" width="96" height="34" rx="4" class="dg-box" />
+  <text x="348" y="113" text-anchor="middle" class="dg-text">instance 2</text>
+  <rect x="300" y="156" width="96" height="34" rx="4" class="dg-core" />
+  <text x="348" y="178" text-anchor="middle" class="dg-label">instance 3</text>
+  <rect x="460" y="80" width="170" height="56" rx="10" class="dg-core" />
+  <text x="545" y="103" text-anchor="middle" class="dg-label">Session store</text>
+  <text x="545" y="121" text-anchor="middle" class="dg-muted">the sessions: user = Anna</text>
+  <path d="M 396 43 L 458 92" class="dg-line dg-dashed" />
+  <path d="M 396 108 L 458 108" class="dg-line dg-dashed" />
+  <path d="M 396 170 L 458 126" class="dg-line" marker-end="url(#d15-arrow)" />
+  <text x="320" y="212" text-anchor="middle" class="dg-good">Any instance can serve Anna: all of them read the same session.</text>
+</svg>
+<figcaption>Anna's cookie still holds only her session id. The gateway sends her request to instance 3. Instance 3 looks the id up in the shared session store, and finds "user = Anna". Instances 1 and 2 can do the same.</figcaption>
+</figure>
+<p>In Spring, the library Spring Session keeps the sessions in a shared session store. It changes the place where <code>HttpSession</code>, Java's object for a session, keeps its data. The app's code stays as it is.</p>
+<p>The shared session store can be a relational database, or Redis. Spring Boot has a library for each. The library goes into the app's <code>pom.xml</code>, Maven's file with the libraries that the app needs:</p>
+<ul>
+  <li><code>spring-boot-starter-session-jdbc</code>: with this library in the build, Spring Boot keeps every session in the app's database. For Ticket Drop that would be Postgres, which the app already has. No setting is needed to make Spring Boot keep the sessions there. The two tables for them are a separate question (below).</li>
+  <li><code>spring-boot-starter-session-data-redis</code>: the same for Redis (below). For Ticket Drop, Redis would be one more server.</li>
+</ul>
+<p>In a database, Spring Session needs two tables for the sessions, <code>spring_session</code> and <code>spring_session_attributes</code>. One setting in <code>application.properties</code>, the app's settings file, says who makes them: <code>spring.session.jdbc.initialize-schema</code>. It has three values:</p>
+<ul>
+  <li><code>embedded</code>, the default: Spring Session makes the two tables only for an embedded database, such as H2, which runs inside the app's own process. For Postgres it makes none.</li>
+  <li><code>always</code>: each instance makes the two tables when it starts.</li>
+  <li><code>never</code>: Spring Session makes no tables. Then something else must make them, for example a SQL file that runs when the database starts. Spring Session's library brings the SQL for each kind of database, for Postgres in its file <code>schema-postgresql.sql</code>.</li>
+</ul>
+<p>With <code>always</code>, there is one worry: three instances that start together all try to make the same tables, and for two of them the tables are there already.</p>
+<p>Spring Boot has a setting for that case, <code>spring.session.jdbc.continue-on-error</code>, which is true by default (<a href="https://docs.spring.io/spring-boot/appendix/application-properties/index.html">Spring Boot's list of settings</a>, version 4.0, read in November 2026). An error in the SQL for the tables then does not stop an instance. So the worry is probably small: all three instances start, and the two that find the tables already there go on without making them.</p>
+
+<p>A shared session store in Postgres has a price. Every request that uses the session now reads or writes that database. It is the same database that decides who gets a seat. And sessions that have ended are rows that somebody must delete: Spring Session runs a job for that every minute.</p>
+
+<h2>Redis in a nutshell</h2>
+<p>The other common store for sessions is <strong>Redis</strong>. Redis keeps its data in memory: in its own words, it is "an in-memory data store" (<a href="https://redis.io/docs/latest/get-started/">redis.io</a>).</p>
+<p>Its basic shape is simple: a key, and a value under that key. That fits a session well. The key is the session's id, and the value is the session's data.</p>
+<ul>
+  <li><strong>It is fast</strong>, because it reads and writes in memory.</li>
+  <li><strong>A key can end by itself.</strong> The app gives a key a time to live, and Redis deletes the key when that time is over. So a session that has ended needs no job that cleans up.</li>
+  <li><strong>It is one more server</strong> to run, to watch and to keep alive.</li>
+  <li><strong>Memory is no safe place.</strong> If Redis stops, it loses the data that it had not yet written to disk (<a href="https://redis.io/docs/latest/operate/oss_and_stack/management/persistence/">Redis persistence</a>). For sessions, that means that some visitors must log in again.</li>
+</ul>
+<p>Teams also use Redis as a cache, for counters, and for locks that several instances share. With Spring Session, a team that takes Redis for the sessions changes the library, <code>spring-boot-starter-session-data-redis</code> in place of <code>spring-boot-starter-session-jdbc</code>, and tells the app where Redis runs. The app's code is the same for both.</p>
+
+<h2>Way 3: a signed cookie or a token</h2>
+<p>The third way stores nothing on the server. The data itself travels in the cookie: "user = anna". To stop a visitor from changing it into another name, the app adds a signature. A signature is a value that the app computes from the data and a secret key. Only somebody who has the key can compute it.</p>
+<p>Every instance has the same key. To check a cookie, an instance computes the signature again from the data and its key, and compares the result with the signature in the cookie. So every instance can check any request, and it looks nothing up. That is a <strong>signed cookie</strong>.</p>
+<p>A <strong>token</strong> is the same idea in a standard form. The best known token is the JWT, the JSON Web Token: "a compact, URL-safe means of representing claims to be transferred between two parties" (<a href="https://www.rfc-editor.org/rfc/rfc7519">RFC 7519</a>). A claim is one statement about the user, such as the name.</p>
+<p>A signed cookie needs no store, and nothing to look up at a request. So any instance can serve anyone. What it costs:</p>
+<ul>
+  <li><strong>It cannot be ended early.</strong> A session in a store is gone when it is deleted there. A signed cookie stays valid until its own end date. To refuse one earlier, the app needs a list of refused tokens, and then it keeps state again.</li>
+  <li><strong>Signed does not mean secret.</strong> The data of a signed token, "though protected against tampering, is readable by anyone" (<a href="https://jwt.io/introduction">jwt.io</a>). So no secret belongs in it.</li>
+  <li><strong>It must stay small.</strong> A cookie holds about 4 KiB, and the browser sends it with every request.</li>
+  <li><strong>The key must reach every instance, and stay secret.</strong> Whoever has the key can make a valid cookie for any name.</li>
+</ul>
+
+<h2>The three ways side by side</h2>
+<div class="table-scroll">
+<table>
+  <tr><th></th><th>Sticky sessions</th><th>A shared session store</th><th>A signed cookie or a token</th></tr>
+  <tr><td>Where the login lives</td><td>In the memory of one instance</td><td>In a store that all instances read</td><td>In the browser's cookie</td></tr>
+  <tr><td>When an instance stops</td><td>Its visitors lose their login</td><td>Nothing is lost</td><td>Nothing is lost</td></tr>
+  <tr><td>Ending one login early</td><td>Possible: the instance that holds it deletes it</td><td>Possible: delete it in the store</td><td>Only with a list of refused tokens</td></tr>
+  <tr><td>What it costs</td><td>Uneven load, and stateful instances</td><td>The store is used at every request, and must be run</td><td>A key to share and to guard, a limit of about 4 KiB, data that anyone can read</td></tr>
+</table>
+</div>
+<p>How to choose? Ask two questions about your app. What happens to the visitors when an instance stops? And must a login be ended before its time, for example to lock a user out? The rows "When an instance stops" and "Ending one login early" answer both questions for each way. Then weigh those answers against the row "What it costs".</p>
+
+
+
+<h2>Traps</h2>
+<ul>
+  <li><p>If a team switches on sticky sessions with only the setting that turns them on in Spring's load balancer, <code>spring.cloud.loadbalancer.configurations=request-based-sticky-session</code>, the logins are still lost.</p>
+  <p>That setting makes the load balancer, the one inside the gateway of <a href="05-one-address-for-many-instances.html">Part 5</a>, prefer the instance that the cookie <code>sc-lb-instance-id</code> names. But the load balancer's documentation names nothing that gives that cookie to the browser.</p>
+  <p>So probably something in the gateway must set the cookie on each response. A filter can do that: a filter is code in the gateway that sees every request and every response.</p></li>
+  <li><p>If the setting <code>initialize-schema</code> is left out, Spring Session makes its two tables only for an embedded database, such as H2, which runs inside the app's own process. So with Postgres, Spring Session makes no tables.</p>
+  <p>Then the instances probably still start, but each request that uses a session fails with status 500, because Spring Session reads and writes tables that are not there.</p></li>
+  <li>If each instance has a secret key of its own for a signed cookie, an instance refuses the cookies that the other instances signed. The key must be the same on all of them.</li>
+  <li>If a role or a permission is put into a signed token, taking the role away changes nothing until the token ends. The token still says what was true when it was signed.</li>
+</ul>
+
+
+<dl class="terms">
+  <dt>Sticky session</dt>
+  <dd>Routing that sends a user to the same instance every time, so a session kept in that instance's memory keeps working.
+    <span class="avoid">Also called: session affinity.</span></dd>
+  <dt>Shared session store</dt>
+  <dd>A store all instances read sessions from, such as tables in Postgres, or Redis. The cookie carries only the session id.</dd>
+  <dt>Signed cookie and token (JWT)</dt>
+  <dd>The login's data travels in the cookie itself, with a signature that the app computes from the data and a secret key. Any instance with the key can check it. A token such as a JWT is the same idea in a standard form.</dd>
+  <dt>Redis</dt>
+  <dd>A data store that keeps its data in memory, as values under keys. A key can be given a time to live. Used for sessions, caches, counters and locks.</dd>
+</dl>
+
+
+
+<details>
+  <summary>FAQ (3 questions)</summary>
+  <p><strong>How do Laravel and Symfony keep sessions?</strong> With the same ways. Symfony "stores sessions in files by default", and its documentation goes on: "If your application is served by multiple servers, you'll need to use a database instead" (<a href="https://symfony.com/doc/current/session.html">Symfony, Sessions</a>). A setting named <code>handler_id</code> picks the store: a database, or Redis.</p>
+  <p>Laravel picks with its setting <code>SESSION_DRIVER</code>. Its values include <code>file</code>, <code>database</code>, <code>redis</code> and <code>cookie</code>, where "sessions are stored in secure, encrypted cookies". The default is <code>database</code> (<a href="https://laravel.com/docs/13.x/session">Laravel, HTTP Session</a>).</p>
+  <p><strong>Why not send each session to all instances?</strong> That exists, under the name session replication. Tomcat, the web server inside a usual Spring Boot app, can do it. Its documentation says that sending every session to every other server "works great for smaller clusters", and advises against it above about 4 servers (<a href="https://tomcat.apache.org/tomcat-11.0-doc/cluster-howto.html">Tomcat</a>).</p>
+  <p><strong>Do the later levels come back to the logins?</strong> No later level asks for another way. But a login must survive a change of instance at every level, also after level 5 has split the app into services. So the way that you choose here stays in your app.</p>
+</details>
+
+<h2>Check yourself</h2>
+<div id="quiz"></div>
+<p>Primary source: <a href="https://docs.spring.io/spring-session/reference/http-session.html">Spring Session, HttpSession Integration</a>. Read "How HttpSession Integration Works": it shows how the library replaces the session's home without a change in the app's code.</p>
+
+<hr>
+<footer class="lesson-footer">
+  <p>Previous: <a href="06-where-a-login-lives.html">Where a login lives, with cookies, browser storage and sessions</a>. Next: <a href="08-a-job-that-must-run-once.html">A job that must run once, with a timer in every instance</a>. <a href="index.html">All parts of level 1</a>.</p>
+</footer>
+</main>
+<script src="../assets/quiz.js"></script>
+<script>
+renderQuiz('quiz', [
+  {
+    q: 'Instance 2 restarts. With which of the three ways do its visitors lose their login?',
+    options: [
+      'With sticky sessions set in the gateway',
+      'With a shared session store in Postgres',
+      'With a signed cookie or a token',
+    ],
+    correct: 0,
+    explain: 'With sticky sessions, the login lives in the memory of one instance, and a restart empties that memory. A shared session store and a signed cookie keep the login outside the instance.',
+  },
+  {
+    q: 'A user must be locked out at once, on every instance. Which way makes that hard?',
+    options: [
+      'Sessions in Postgres, kept by Spring Session',
+      'Sessions in Redis, with keys that end',
+      'A signed token that every instance trusts',
+    ],
+    correct: 2,
+    explain: 'A session in a store is gone when it is deleted there. A signed token stays valid until its own end date. To refuse it earlier, the app needs a list of refused tokens, and then it keeps state again.',
+  },
+  {
+    q: 'The sessions move from the memory of the instances into Postgres. What is the price?',
+    options: [
+      'One more server to run and watch',
+      'More load on the database with seats',
+      'Logins are lost when an instance stops',
+    ],
+    correct: 1,
+    explain: 'Every request that uses the session now reads or writes the database that also decides who gets a seat. One more server is the price of Redis. Lost logins are the price of sticky sessions.',
+  },
+  {
+    q: 'Anna logs in on a shop that runs as three instances behind a gateway. Her next click gets the response "log in first". What is the most likely cause?',
+    options: [
+      'The gateway dropped her cookie on the way',
+      'Another instance got it, and lacks her session',
+      'Her browser sent the cookie to another port',
+    ],
+    correct: 1,
+    explain: 'The cookie holds only the id of a session, and the session\'s data sits in the memory of the instance that made it. The gateway takes turns, so the next request reaches an instance that has never seen that id. The gateway passes cookies on as they are. And the browser knows one address only, the gateway\'s, so it has no other port to send the cookie to.',
+  },
+  {
+    q: 'A gateway uses sticky sessions. Many visitors of one instance get very active, and that instance gets much busier than the others. What happens to its load?',
+    options: [
+      'It stays there: those visitors cannot move',
+      'The gateway moves them to quieter instances',
+      'The instances share the sessions among them',
+    ],
+    correct: 0,
+    explain: 'With sticky sessions, the session of each visitor stays in the memory of one instance, so the visitor must keep coming back to that instance. That is the price: the load is spread less evenly, and the instances stay stateful. The gateway cannot move a visitor without losing the login, and the instances share nothing.',
+  },
+  {
+    q: 'What does Redis give a session store that tables in Postgres do not give?',
+    options: [
+      'Data that is safe when the server stops',
+      'A store that needs no extra server running',
+      'Keys that end by themselves, without a job',
+    ],
+    correct: 2,
+    explain: 'In Redis, the app gives a key a time to live, and Redis deletes the key when that time is over. Sessions in tables need a job that deletes the ended ones. But Redis keeps its data in memory. If it stops, it loses the data that it had not yet written to disk. And for an app that already has Postgres, Redis is one more server to run.',
+  },
+  {
+    q: 'Three instances check signed cookies, and each instance has a secret key of its own. What goes wrong?',
+    options: [
+      'Nothing: any secret key can check any signature',
+      'An instance refuses cookies that another one signed',
+      'The cookies grow past their limit of size',
+    ],
+    correct: 1,
+    explain: 'A signature is computed from the data and a secret key, and only somebody with that key can compute it again to check it. So an instance with another key cannot check a cookie that its neighbour signed, and refuses it. The key must be the same on all instances, and it must stay secret.',
+  },
+  {
+    q: 'A team puts a user\'s bank account number into a signed token. What is wrong with that?',
+    options: [
+      'Anyone who holds the token can read it',
+      'Nothing: the signature keeps that number a secret',
+      'The number makes the signature easier to forge',
+    ],
+    correct: 0,
+    explain: 'Signed does not mean secret. The signature only shows that nobody changed the data. The data itself "is readable by anyone" who holds the token, so no secret belongs in it.',
+  },
+  {
+    q: 'A team switches on a setting that makes the load balancer prefer the instance that a cookie names. All instances run, and the logins are still lost. What is the likely cause?',
+    options: [
+      'The cookie names an instance that stopped',
+      'Browsers block cookies that a gateway sets',
+      'Nothing ever gives the browser that cookie',
+    ],
+    correct: 2,
+    explain: 'The setting only reads the cookie. If nothing puts that cookie into the browser, every request comes without it, and the load balancer takes turns as before. Something in the gateway must set the cookie on each response. Browsers do not block such a cookie: to the browser, the gateway is the site. And no instance has stopped here.',
+  },
+  {
+    q: 'An app with Spring Session and Postgres starts without an error. But every request that uses a session fails with a server error. What is the likely cause?',
+    options: [
+      'The instances were started at the same moment',
+      'The tables for the sessions were never made',
+      'The code of the app still uses HttpSession',
+    ],
+    correct: 1,
+    explain: 'By default, Spring Session makes its two tables only for an embedded database. For Postgres it makes none, unless a setting says so, or something else makes them. Without the tables, each read or write of a session fails. Starting together is a worry only when each instance makes the tables. And the code of the app may go on using HttpSession: Spring Session only changes where its data is kept.',
+  },
+  {
+    q: 'A bank must be able to lock a user out at once. And any instance of its app may stop at any time, without a visitor losing the login. Which way is left?',
+    options: [
+      'Sticky sessions, set up in the gateway',
+      'A signed token, with a long life',
+      'A shared session store for all instances',
+    ],
+    correct: 2,
+    explain: 'Sticky sessions lose the logins of an instance that stops. A signed token survives that, but it cannot be ended before its own end date without a list of refused tokens. With a shared session store, nothing is lost when an instance stops, and a login ends when it is deleted in the store. Its price: the store is used at every request, and it must be run.',
+  },
+  {
+    q: 'The role "admin" of a user is put into a signed token that is valid for 8 hours. One hour later, the role is taken away from that user. What does the app see in the next 7 hours?',
+    options: [
+      'Still an admin: the token has not changed',
+      'No admin: the server checks the role again',
+      'Nothing: taking the role away ended the token',
+    ],
+    correct: 0,
+    explain: 'A signed token says what was true when it was signed, and every instance trusts it until its own end date. Nothing is looked up at a request: that is the point of this way, and its price. To refuse the token earlier, the app needs a list of refused tokens, and then it keeps state again.',
+  },
+  {
+    q: 'A team adds Spring Session to an app whose code uses HttpSession. What must change in the code of the app itself?',
+    options: [
+      'Each method that reads from the session',
+      'Nothing: only where the session is kept',
+      'The login: it must write to tables',
+    ],
+    correct: 1,
+    explain: 'Spring Session changes the place where HttpSession keeps its data: a shared session store, in place of the memory of the instance. The app\'s code goes on using HttpSession as before. The set-up is a library and its settings, not a change in the methods.',
+  },
+  {
+    q: 'An app signs its cookies with a secret key. Who can make a valid cookie for any user name?',
+    options: [
+      'Anyone who reads another user\'s cookie',
+      'Nobody: only the first instance can',
+      'Anyone who has the secret key',
+    ],
+    correct: 2,
+    explain: 'The signature is computed from the data and the secret key. Whoever has the key can compute a valid signature for any name. That is why the key must stay secret, though it must also reach every instance. A cookie alone does not give the key away: it shows only the data and one signature.',
+  },
+]);
+</script>
+</body>
+</html>

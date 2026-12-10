@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Two of Everything, level 1</title>
+<link rel="stylesheet" href="../assets/style.css">
+<link rel="stylesheet" href="../assets/diagrams.css">
+</head>
+<body>
+<main>
+<header class="lesson-header">
+  <p class="kicker">Level 1 &middot; 9 parts &middot; about 183 minutes</p>
+  <h1>Two of Everything</h1>
+</header>
+<div class="callout">
+  <span class="label">In short</span>
+  <ul>
+    <li><p><strong>The problem:</strong> Ticket Drop is one app with one database, and today it has ten visitors a day. On Friday at 10:00, ten thousand people come for 200 seats. One running app, called an instance, cannot carry that crowd.</p>
+      <p>In that crowd, two visitors can get the same seat, even when only one instance runs. Both ask for the seat at the same moment, and the app tells both of them that it is theirs.</p>
+      <p>When more instances run, a visitor logs in on one instance, and the next request can reach another instance, which does not know that login. So the login is lost. And a timer in the app mails the organiser every 10 seconds. Each instance has that timer, so with several instances, each of them sends the mail.</p></li>
+    <li><p><strong>The ideas:</strong> first, estimate how many requests per second the crowd sends.</p>
+      <p>Then run several instances of the app behind one address, the gateway. The gateway passes each request on to one of the instances. That is easiest when no instance decides anything alone, such as who gets a seat, or remembers anything alone, such as a login. Then any instance can answer any request.</p>
+      <p>So the database decides who gets a seat. It is the one place that sees every request. And it can check that a seat is free and take it in one step, so that no other request gets in between.</p>
+      <p>A login must still be known when the visitor's next request reaches another instance, or the gateway must send that visitor to the same instance every time.</p>
+      <p>And the mail must go out once in every 10 seconds, however many instances have the timer. For the logins and for the mail there are several ways, and the choice is yours.</p></li>
+    <li><p><strong>The price:</strong> every fix costs something. A fix that leans on the database gives the one database more work. Some fixes make a second request for the same seat wait until the first one is done: a lock on the seat's row does that. The second request then waits as long as the first one takes, a slow payment included.</p>
+      <p>One price is in the app already, as you get it. A sale keeps one database connection busy until the payment provider has taken the money, and each instance has only 10 such connections. If payments get slow, the sales can take all 10, and then other requests must wait for one.</p>
+      <p>The gateway is one more app to run. And each way to keep the logins, or to send the mail once, has its own cost. So each choice is written down in a short file, an ADR (Architecture Decision Record), together with the ways that lost.</p></li>
+  </ul>
+</div>
+
+
+
+<h2 id="contents">The nine parts</h2>
+<p>Each part can be read on its own, in its own sitting. Each ends with a short quiz: answer from memory, and each question locks after your first click.</p>
+<p>The last column of the table says for which steps of the NexEd page you need a part. The list under the table gives the same from the other side: the parts for each step.</p>
+<p>Part 1 estimates how many requests per second the crowd sends. Parts 2 and 3 keep the seats and the orders right when many requests arrive at the same moment. Parts 4 and 5 run more instances of the app behind one address. Parts 6 to 8 repair what a second instance breaks: the logins, and the mail that a timer sends to the organiser. Part 9 writes the decisions down.</p>
+<div class="parts">
+<table>
+  <tr><th></th><th>Part</th><th>Minutes</th><th>You need it for</th></tr>
+  <tr><td>1</td><td><a href="01-load-estimation.html">Load estimation, from one visitor to requests per second</a></td><td>16</td><td>Step 1</td></tr>
+  <tr><td>2</td><td><a href="02-a-race-for-one-seat.html">A race for one seat, and the update that checks and takes in one step</a></td><td>27</td><td>Steps 2 and 3</td></tr>
+  <tr><td>3</td><td><a href="03-one-sale.html">One sale, all or nothing, with a transaction, a lock on the row and constraints</a></td><td>26</td><td>Steps 2 and 3</td></tr>
+  <tr><td>4</td><td><a href="04-scaling-up.html">Scaling up, scaling out, and what a second instance breaks</a></td><td>13</td><td>Steps 4 and 5</td></tr>
+  <tr><td>5</td><td><a href="05-one-address-for-many-instances.html">One address for many instances, with a reverse proxy, load balancing and an API gateway</a></td><td>22</td><td>Step 5</td></tr>
+  <tr><td>6</td><td><a href="06-where-a-login-lives.html">Where a login lives, with cookies, browser storage and sessions</a></td><td>15</td><td>Steps 2 and 6</td></tr>
+  <tr><td>7</td><td><a href="07-a-login-that-survives-a-change-of-instance.html">A login that survives a change of instance, with sticky sessions, a shared session store or a signed cookie</a></td><td>23</td><td>Step 6</td></tr>
+  <tr><td>8</td><td><a href="08-a-job-that-must-run-once.html">A job that must run once, with a timer in every instance</a></td><td>29</td><td>Step 6</td></tr>
+  <tr><td>9</td><td><a href="09-an-adr.html">An ADR, a decision written down with what it cost</a></td><td>12</td><td>Step 7</td></tr>
+</table>
+<ul>
+  <li>Step 1: <a href="01-load-estimation.html">Load estimation, from one visitor to requests per second</a></li>
+  <li>Step 2: <a href="02-a-race-for-one-seat.html">A race for one seat, and the update that checks and takes in one step</a>; <a href="03-one-sale.html">One sale, all or nothing, with a transaction, a lock on the row and constraints</a>; <a href="06-where-a-login-lives.html">Where a login lives, with cookies, browser storage and sessions</a></li>
+  <li>Step 3: <a href="02-a-race-for-one-seat.html">A race for one seat, and the update that checks and takes in one step</a>; <a href="03-one-sale.html">One sale, all or nothing, with a transaction, a lock on the row and constraints</a></li>
+  <li>Step 4: <a href="04-scaling-up.html">Scaling up, scaling out, and what a second instance breaks</a></li>
+  <li>Step 5: <a href="04-scaling-up.html">Scaling up, scaling out, and what a second instance breaks</a>; <a href="05-one-address-for-many-instances.html">One address for many instances, with a reverse proxy, load balancing and an API gateway</a></li>
+  <li>Step 6: <a href="06-where-a-login-lives.html">Where a login lives, with cookies, browser storage and sessions</a>; <a href="07-a-login-that-survives-a-change-of-instance.html">A login that survives a change of instance, with sticky sessions, a shared session store or a signed cookie</a>; <a href="08-a-job-that-must-run-once.html">A job that must run once, with a timer in every instance</a></li>
+  <li>Step 7: <a href="09-an-adr.html">An ADR, a decision written down with what it cost</a></li>
+</ul>
+</div>
+
+<figure class="diagram">
+<svg viewBox="0 0 640 300" role="img" aria-labelledby="d0-title">
+  <title id="d0-title">Ticket Drop for a crowd, as the NexEd page asks for it. Visitors call the gateway. The gateway sends each request to one of three instances of the app. All three instances use one Postgres, which decides who gets a seat. The gateway, instances 2 and 3 and that job of Postgres are new at this level.</title>
+  <defs>
+    <marker id="d0-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" class="dg-arrow" />
+    </marker>
+  </defs>
+  <rect x="10" y="118" width="92" height="44" rx="4" class="dg-box" />
+  <text x="56" y="145" text-anchor="middle" class="dg-text">Visitors</text>
+  <path d="M 102 140 L 132 140" class="dg-line" marker-end="url(#d0-arrow)" />
+
+  <rect x="134" y="104" width="126" height="72" rx="4" class="dg-core" />
+  <text x="197" y="130" text-anchor="middle" class="dg-good">+ Gateway</text>
+  <text x="197" y="149" text-anchor="middle" class="dg-muted">one address,</text>
+  <text x="197" y="163" text-anchor="middle" class="dg-muted">takes turns</text>
+
+  <rect x="304" y="24" width="140" height="52" rx="4" class="dg-box" />
+  <text x="374" y="46" text-anchor="middle" class="dg-label">Instance 1</text>
+  <text x="374" y="64" text-anchor="middle" class="dg-muted">the app</text>
+  <rect x="304" y="114" width="140" height="52" rx="4" class="dg-core" />
+  <text x="374" y="136" text-anchor="middle" class="dg-good">+ Instance 2</text>
+  <text x="374" y="154" text-anchor="middle" class="dg-muted">the same app</text>
+  <rect x="304" y="204" width="140" height="52" rx="4" class="dg-core" />
+  <text x="374" y="226" text-anchor="middle" class="dg-good">+ Instance 3</text>
+  <text x="374" y="244" text-anchor="middle" class="dg-muted">the same app</text>
+
+  <path d="M 260 124 L 302 58" class="dg-line" marker-end="url(#d0-arrow)" />
+  <path d="M 260 140 L 302 140" class="dg-line" marker-end="url(#d0-arrow)" />
+  <path d="M 260 156 L 302 222" class="dg-line" marker-end="url(#d0-arrow)" />
+
+  <rect x="480" y="60" width="154" height="160" rx="10" class="dg-box" />
+  <text x="557" y="86" text-anchor="middle" class="dg-label">Postgres</text>
+  <text x="557" y="104" text-anchor="middle" class="dg-muted">seats and orders</text>
+  <text x="557" y="138" text-anchor="middle" class="dg-good">+ who gets a seat</text>
+  <text x="557" y="164" text-anchor="middle" class="dg-muted">used by</text>
+  <text x="557" y="190" text-anchor="middle" class="dg-muted">all three instances</text>
+
+  <path d="M 444 50 L 478 104" class="dg-line" marker-end="url(#d0-arrow)" />
+  <path d="M 444 140 L 478 140" class="dg-line" marker-end="url(#d0-arrow)" />
+  <path d="M 444 230 L 478 176" class="dg-line" marker-end="url(#d0-arrow)" />
+
+  <rect x="10" y="272" width="16" height="12" rx="2" class="dg-core" />
+  <text x="32" y="282" class="dg-good">+ new at this level</text>
+</svg>
+<figcaption>This is Ticket Drop for a crowd, as the NexEd page asks for it. Visitors call one address, the gateway. The gateway passes each request to one of three instances of the app, and all three use the same Postgres. A plus marks what the app did not have before: the gateway, two more instances, and a new job for Postgres, which now decides who gets a seat. Two things are not in the picture, because they are your choices. The first is where the logins live. The second is what makes the digest, a mail to the organiser, go out once per interval.</figcaption>
+</figure>
+
+<hr>
+<footer class="lesson-footer">
+  <p>Before: <a href="../00-the-foundations/index.html">level 0, The Foundations</a>. Next: <a href="../02-why-is-it-slow/index.html">level 2, Why Is It Slow?</a>. <a href="../index.html">All levels</a>.</p>
+</footer>
+</main>
+</body>
+</html>

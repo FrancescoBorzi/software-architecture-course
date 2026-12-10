@@ -1,0 +1,396 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Finding the bottleneck, with a guess, a load in steps and the part that is full: Why Is It Slow?, level 2</title>
+<link rel="stylesheet" href="../assets/style.css">
+<link rel="stylesheet" href="../assets/diagrams.css">
+</head>
+<body>
+<main>
+<header class="lesson-header">
+  <p class="kicker">Level 2, Why Is It Slow? &middot; part 8 of 10 &middot; about 24 minutes</p>
+  <h1>Finding the bottleneck, with a guess, a load in steps and the part that is full</h1>
+</header>
+<p class="steps" data-steps="3">You need this for: step 3 of level 2.</p>
+
+
+<h2>The problem: everybody has a theory</h2>
+<p>Ticket Drop gets slow in a rush. One developer blames the payment provider. Another blames the gateway. A third wants more instances of the app. Each theory sounds right, and each fix costs days.</p>
+<p>And on a quiet laptop, the shop is fast. So the slowness does not show until many visitors come at once.</p>
+
+<h2>The idea: four moves, in this order</h2>
+<ol>
+  <li>Write your guess down, before you measure.</li>
+  <li>Load the shop in steps, until it gets too slow.</li>
+  <li>At that load, look for the part that is full while the other parts have room.</li>
+  <li>Ask why that part is full (<a href="09-an-index.html">Part 9</a>).</li>
+</ol>
+<p>The hint on the level's NexEd page says what to look at in the third move: "Follow one slow request. Write down every part that it passes, from the browser to the database and back. Which of your graphs belongs to each part?"</p>
+<figure class="diagram">
+<svg viewBox="0 0 640 116" role="img" aria-labelledby="d10-title">
+  <title id="d10-title">One page load passes the load test, the gateway on port 8080, one of 3 instances on ports 3000 to 3002, that instance's pool of 10 connections, and Postgres on port 5433. The load test prints a latency. A dashboard can show requests, errors and latency for the gateway; requests, latency, errors, CPU and memory for the instances; in use, waiting and maximum for each pool; and nothing for Postgres.</title>
+  <defs>
+    <marker id="d10-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" class="dg-arrow" />
+    </marker>
+  </defs>
+  <rect x="10" y="14" width="108" height="50" rx="4" class="dg-box" />
+  <text x="64" y="36" text-anchor="middle" class="dg-text">Load test</text>
+  <text x="64" y="54" text-anchor="middle" class="dg-muted">the crowd</text>
+  <path d="M 118 39 L 136 39" class="dg-line" marker-end="url(#d10-arrow)" />
+  <rect x="138" y="14" width="108" height="50" rx="4" class="dg-box" />
+  <text x="192" y="36" text-anchor="middle" class="dg-text">Gateway</text>
+  <text x="192" y="54" text-anchor="middle" class="dg-muted">:8080</text>
+  <path d="M 246 39 L 264 39" class="dg-line" marker-end="url(#d10-arrow)" />
+  <rect x="266" y="14" width="108" height="50" rx="4" class="dg-box" />
+  <text x="320" y="36" text-anchor="middle" class="dg-text">3 instances</text>
+  <text x="320" y="54" text-anchor="middle" class="dg-muted">:3000 to :3002</text>
+  <path d="M 374 39 L 392 39" class="dg-line" marker-end="url(#d10-arrow)" />
+  <rect x="394" y="14" width="108" height="50" rx="4" class="dg-core" />
+  <text x="448" y="36" text-anchor="middle" class="dg-label">Pool</text>
+  <text x="448" y="54" text-anchor="middle" class="dg-muted">10 connections</text>
+  <path d="M 502 39 L 520 39" class="dg-line" marker-end="url(#d10-arrow)" />
+  <rect x="522" y="14" width="108" height="50" rx="10" class="dg-box-bad" />
+  <text x="576" y="36" text-anchor="middle" class="dg-label">Postgres</text>
+  <text x="576" y="54" text-anchor="middle" class="dg-muted">:5433</text>
+
+  <text x="64" y="86" text-anchor="middle" class="dg-muted">the latency it prints</text>
+  <text x="192" y="86" text-anchor="middle" class="dg-muted">requests, errors,</text>
+  <text x="192" y="102" text-anchor="middle" class="dg-muted">latency</text>
+  <text x="320" y="86" text-anchor="middle" class="dg-muted">requests, latency,</text>
+  <text x="320" y="102" text-anchor="middle" class="dg-muted">errors, CPU, memory</text>
+  <text x="448" y="86" text-anchor="middle" class="dg-muted">in use, waiting,</text>
+  <text x="448" y="102" text-anchor="middle" class="dg-muted">maximum</text>
+  <text x="576" y="86" text-anchor="middle" class="dg-bad">no graph</text>
+</svg>
+<figcaption>One page load passes these parts from left to right. Under each part is what you can see of it. The load test prints a latency. A dashboard can have graphs for the gateway, for the instances and for each instance's pool of database connections (<a href="07-a-dashboard-from-files.html">Part 7</a>). Postgres has no graph.</figcaption>
+</figure>
+
+<h2>Move 1: the guess comes first</h2>
+<p>Why write a guess down before measuring? A guess that is written after a look at the graphs only repeats what they show. A guess that is written before can be proved wrong, and that is its value. A guess that is proved wrong shows which of your ideas about the shop does not hold.</p>
+<p>A good guess also says what the graphs should show if it is right.</p>
+<p>Here is an example from another shop, a web shop that sells books: "The page of a book is slow because the instances have too much work. If that is right, their CPU is high under load, and their connection pools have room." This guess names one part and one cause. And it can be proved wrong: if the CPU stays low under load, the guess does not hold.</p>
+<p>For Ticket Drop, the guess is yours. The level's NexEd page asks for it first: "Write your guess in <code>docs/adr/0002-bottleneck.md</code>: where is Ticket Drop slow, and why?"</p>
+<p>Write it down now, before you read on. The examples in the rest of this part, and in <a href="09-an-index.html">Part 9</a>, come from other shops, but they would still colour your guess.</p>
+
+<h2>Move 2: the load, raised in steps</h2>
+<p>A <strong>load test</strong> sends requests as a crowd would, for a fixed time. It reports how long the requests took. Ticket Drop comes with a program for this: <code>td</code>, the course's own command-line tool. <code>td</code> runs on the laptop, next to the shop.</p>
+<p>Ticket Drop's README names its two kinds of load: "<code>./td loadtest --scenario rush</code> or <code>browse</code> sends the crowd". The level's NexEd page asks for both. You know the rush from level 1: many visitors try to hold a few seats at the same moment, and then pay. The load <code>browse</code> loads the shop's page for its visitors: the README counts it in "page loads per second".</p>
+<p>The two send different requests. So a part that is slow under one of them may not show under the other. And a guess about one part of the shop can only be tested by a load that uses that part.</p>
+<p>A page load can be more than one request. The load test prints the number of requests that it sent: set that number against the number of page loads.</p>
+<p>Raise the load of <code>browse</code> in steps, with its rate (below): for example 100 page loads a second, then 200, then 400, and so on. Note the p95 that the load test prints at each step. The p95 is the time within which 95 in 100 requests finish (<a href="03-percentiles-and-buckets.html">Part 3</a>).</p>
+<figure class="diagram">
+<svg viewBox="0 0 640 200" role="img" aria-labelledby="d11-title">
+  <title id="d11-title">The p95 per run in a made-up series of runs. At 100 to 600 page loads per second: about 10 ms. At 900: 250 ms. At 1,000: 330 ms, over a red line at 300 ms. At 1,200: 1.5 seconds.</title>
+  <text x="160" y="24" text-anchor="end" class="dg-muted">page loads per second</text>
+  <text x="172" y="24" class="dg-muted">p95</text>
+  <text x="253" y="24" class="dg-bad">300 ms: the red line</text>
+  <line x1="247" y1="30" x2="247" y2="190" class="dg-line-bad" />
+
+  <text x="160" y="56" text-anchor="end" class="dg-label">100 to 600</text>
+  <rect x="170" y="40" width="3" height="22" class="dg-box" />
+  <text x="265" y="56" class="dg-text">about 10 ms</text>
+
+  <text x="160" y="96" text-anchor="end" class="dg-label">900</text>
+  <rect x="170" y="80" width="65" height="22" rx="2" class="dg-box" />
+  <text x="265" y="96" class="dg-text">250 ms</text>
+
+  <text x="160" y="136" text-anchor="end" class="dg-label">1,000</text>
+  <rect x="170" y="120" width="85" height="22" rx="2" class="dg-box-bad" />
+  <text x="265" y="136" class="dg-bad">330 ms</text>
+
+  <text x="160" y="176" text-anchor="end" class="dg-label">1,200</text>
+  <rect x="170" y="160" width="400" height="22" rx="2" class="dg-box-bad" />
+  <text x="580" y="176" class="dg-bad">1.5 s</text>
+</svg>
+<figcaption>The bars show the p95 in a series of runs. The numbers are made up. Up to 600 page loads a second, the p95 stays at about 10 ms. From 900 to 1,200 page loads a second, the p95 grows from 250 ms to 1.5 s: six times as long. The red line marks 300 ms, the latency that counts as too slow in this example.</figcaption>
+</figure>
+<p>For a long time, more load costs nothing: the p95 stays flat. Then comes a load past which every extra request waits, and the p95 shoots up. That bend, from flat to steep, is the <strong>knee</strong>. In the example of the picture, the knee lies between 600 and 900 page loads a second.</p>
+<p>A knee belongs to one machine on one day. The same code probably has its knee at another load on another laptop, because the laptop also runs the database, the load test and whatever else is open.</p>
+<p>So find the knee of your own machine. A load that was too much in somebody else's run may show nothing on yours. If it shows nothing, raise the load further.</p>
+<p><strong>A fixed rate, or a fixed number of visitors.</strong> A load test can send its load in two ways:</p>
+<ul>
+  <li>At a fixed rate: it starts, say, 500 page loads every second, whether the shop keeps up or not. A real crowd on the day of a sale behaves like that. This is called an <strong>open model</strong>.</li>
+  <li>With a fixed number of visitors: each one waits for its response before it loads the page again. So a slow shop gets fewer requests. This is called a <strong>closed model</strong>.</li>
+</ul>
+<p>To find the load at which a shop gets too slow for a crowd, use the fixed rate. A research paper on load tests compares the two models (<a href="http://usenix.org/events/nsdi06/tech/schroeder.html">Schroeder and others, Open Versus Closed</a>).</p>
+<p>Ticket Drop's load test can send at a fixed rate. Its README, on the load <code>browse</code>: "<code>browse --rps 200</code> sends a fixed number of page loads per second". That is the open model. So give the load test a rate: then you know which model you run.</p>
+
+<h2>Move 3: the part that is full</h2>
+<p>The hint goes on: "When the latency goes up, which graph is flat against a ceiling at the same moment? That is where requests are waiting in line."</p>
+<p>So take the load at which the shop gets too slow. Go along the parts of the first picture, from the gateway to the database, and read the graphs of each part. Three patterns say where the requests wait:</p>
+<div class="table-scroll">
+<table>
+  <tr><th>What the graphs show</th><th>Where the requests wait</th></tr>
+  <tr><td>The latency is high at the gateway, and low in the instances</td><td>In the gateway, or on the way from the gateway to an instance (<a href="07-a-dashboard-from-files.html">Part 7</a>)</td></tr>
+  <tr><td>The CPU of the instances is high, and their pools have room</td><td>In the instances, which work at their limit (<a href="06-saturation.html">Part 6</a>)</td></tr>
+  <tr><td>The pools are full and requests wait for a connection, while the CPU is low</td><td>At the pools: the requests that hold the connections keep them too long (<a href="06-saturation.html">Part 6</a>)</td></tr>
+</table>
+</div>
+<p>Read the errors too. If no request ends in an error, the shop is not broken. It is slow.</p>
+<p>The sketch below shows what "flat against a ceiling" looks like, for any part that has a maximum.</p>
+<figure class="diagram">
+<svg viewBox="0 0 640 230" role="img" aria-labelledby="d12-title">
+  <title id="d12-title">Two small graphs over the same time, for a part that has a maximum. Top: what is in use rises when the load starts and then lies flat on the maximum until the load ends. Bottom: the work that waits for the part climbs during the load and falls to zero when it ends.</title>
+  <text x="20" y="48" class="dg-label">in use</text>
+  <text x="20" y="64" class="dg-muted">of the part</text>
+  <line x1="120" y1="34" x2="600" y2="34" class="dg-line dg-dashed" />
+  <text x="596" y="26" text-anchor="end" class="dg-muted">the maximum</text>
+  <line x1="120" y1="84" x2="600" y2="84" class="dg-lifeline" />
+  <polyline points="120,80 220,80 240,36 470,36 500,80 600,80" class="dg-line-accent" />
+  <text x="355" y="56" text-anchor="middle" class="dg-accent">flat against the ceiling</text>
+
+  <text x="20" y="150" class="dg-label">waiting</text>
+  <text x="20" y="166" class="dg-muted">for the part</text>
+  <line x1="120" y1="196" x2="600" y2="196" class="dg-line" />
+  <polyline points="120,196 220,196 440,122 500,196 600,196" class="dg-line-bad" />
+  <text x="440" y="112" text-anchor="middle" class="dg-bad">it climbs</text>
+
+  <text x="220" y="216" text-anchor="middle" class="dg-muted">the load starts</text>
+  <text x="500" y="216" text-anchor="middle" class="dg-muted">the load ends</text>
+</svg>
+<figcaption>This sketch shows two lines of a part that is full. What is in use of the part lies flat at its maximum: that line is flat against its ceiling. At the same time, the work that waits for the part climbs. For a connection pool, the two lines are the connections in use and the requests that wait for one (<a href="06-saturation.html">Part 6</a>). Other parts have other lines, but the picture is the same.</figcaption>
+</figure>
+<p>The one part that is full while the others have room is the <strong>bottleneck</strong>.</p>
+<p>Brendan Gregg, a performance engineer, gives the test in one sentence (<a href="https://www.brendangregg.com/usemethod.html">The USE Method</a>). "100% utilization is usually a sign of a bottleneck (check saturation and its effect to confirm)."</p>
+<p>The part of the sketch passes all three checks of that sentence. All that it has is in use: that is the 100% utilization. Work waits for it: that is the saturation. And if the latency of the requests is over the line for too slow, that is the effect.</p>
+<p>Then set what you found against your guess. If the graphs do not show what the guess said they would show, the guess was wrong. Write that down too.</p>
+
+<h2>A full part is a symptom, not yet the cause</h2>
+<p>The hint ends with a warning about graphs that go up together with the latency: "they may be a result of the slowness and not its cause". The lower line in the sketch above, the work that waits, is such a graph.</p>
+<p>Take a full connection pool. Its line of waiting requests climbs because the requests that hold the connections are slow to give them back. The line does not show why they are slow.</p>
+<figure class="diagram">
+<svg viewBox="0 0 640 130" role="img" aria-labelledby="d13-title">
+  <title id="d13-title">A chain of four boxes. A cause that no graph shows, so the requests take too long in one part, so the part before it is full and work waits, so the visitor waits and the p95 is over the line. The first two are found by asking that part. The last two are what the graphs show.</title>
+  <defs>
+    <marker id="d13-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" class="dg-arrow" />
+    </marker>
+  </defs>
+  <rect x="10" y="14" width="140" height="56" rx="4" class="dg-core" />
+  <text x="80" y="38" text-anchor="middle" class="dg-text">a cause that</text>
+  <text x="80" y="56" text-anchor="middle" class="dg-text">no graph shows</text>
+  <path d="M 150 42 L 168 42" class="dg-line" marker-end="url(#d13-arrow)" />
+  <rect x="170" y="14" width="140" height="56" rx="4" class="dg-core" />
+  <text x="240" y="38" text-anchor="middle" class="dg-text">requests take too</text>
+  <text x="240" y="56" text-anchor="middle" class="dg-text">long in one part</text>
+  <path d="M 310 42 L 328 42" class="dg-line" marker-end="url(#d13-arrow)" />
+  <rect x="330" y="14" width="140" height="56" rx="4" class="dg-box" />
+  <text x="400" y="38" text-anchor="middle" class="dg-text">the part before it</text>
+  <text x="400" y="56" text-anchor="middle" class="dg-text">is full, work waits</text>
+  <path d="M 470 42 L 488 42" class="dg-line" marker-end="url(#d13-arrow)" />
+  <rect x="490" y="14" width="140" height="56" rx="4" class="dg-box" />
+  <text x="560" y="38" text-anchor="middle" class="dg-text">the visitor waits:</text>
+  <text x="560" y="56" text-anchor="middle" class="dg-text">p95 over the line</text>
+
+  <line x1="10" y1="88" x2="310" y2="88" class="dg-line-accent" />
+  <text x="160" y="110" text-anchor="middle" class="dg-accent">the cause: found by asking that part</text>
+  <line x1="330" y1="88" x2="630" y2="88" class="dg-line" />
+  <text x="480" y="110" text-anchor="middle" class="dg-label">the result: what the graphs show</text>
+</svg>
+<figcaption>The search for the cause goes along this chain from right to left. It starts at what the graphs show: the p95 over the red line, and a part that is full. Behind the full part lies another part, in which the requests take too long. The search ends at the cause, which no graph shows: it is found by asking that part itself. <a href="09-an-index.html">Part 9</a> follows such a chain to its end, in another shop.</figcaption>
+</figure>
+<p>The graphs stop at the last part that has a graph. In Ticket Drop, no graph looks inside Postgres (<a href="04-prometheus-and-grafana.html">Part 4</a>). So if your search with the graphs ends at the pools, the next question goes to what the requests do while they hold a connection. For the database, <a href="09-an-index.html">Part 9</a> shows how to ask that question.</p>
+
+<h2>Traps</h2>
+<ul>
+  <li>If the load goes straight to one instance, and not through the gateway, that one instance does the work of three. And the gateway counts only the requests that pass through it, so its graphs stay empty. Load the shop through the gateway, the way visitors reach it: check which address your load test sends its requests to.</li>
+  <li>If a developer stops at the first graph that climbs with the latency, they may fix a result of the slowness. Look for the line that is flat at its maximum, and then ask why that part is full.</li>
+</ul>
+
+<dl class="terms">
+  <dt>Load test</dt>
+  <dd>A run that sends requests for a fixed time: at a fixed rate, or from a fixed number of visitors who each wait for their response.</dd>
+  <dt>Open model and closed model</dt>
+  <dd>Two kinds of load test. Open: a fixed number of page loads starts every second, whether the shop keeps up or not, as a real crowd does. Closed: a fixed number of visitors each wait for their response before loading again, so the shop never holds more requests than there are visitors.</dd>
+  <dt>Knee</dt>
+  <dd>The load at which latency stops being flat and shoots up. Found by raising the load in steps.</dd>
+  <dt>Bottleneck</dt>
+  <dd>The one part that is full while the others have room.</dd>
+</dl>
+
+<details>
+  <summary>FAQ (2 questions)</summary>
+  <p><strong>My guess was wrong. Was it a bad one?</strong> No. A guess that was written down first and then proved wrong did its job: it shows which of your ideas about the shop does not hold. Leave it in the ADR as you wrote it, and write next to it what the graphs showed.</p>
+  <p><strong>At a higher load, the line of the waiting requests goes flat too. Is that a second ceiling?</strong> Probably. Tomcat, the web server inside each instance, works on at most 200 requests at once by default (<a href="https://docs.spring.io/spring-boot/appendix/application-properties/index.html">Spring Boot's settings</a>). Take a web shop whose pools have 20 connections each. Then of those 200 requests, at most 20 hold a connection and at most 180 wait for one.</p>
+  <p>So in that web shop, a line of waiting requests that lies flat near 180 probably means that Tomcat is full as well as the pool.</p>
+</details>
+
+<h2>Check yourself</h2>
+<div id="quiz"></div>
+<p>Primary source: <a href="https://www.brendangregg.com/usemethod.html">Brendan Gregg, The USE Method</a>. Read the summary at the top, with its three checks for every resource: utilization, saturation and errors. Then read the part "Suggested Interpretations".</p>
+
+<hr>
+<footer class="lesson-footer">
+  <p>Previous: <a href="07-a-dashboard-from-files.html">A dashboard from files, with a line for "too slow"</a>. Next: <a href="09-an-index.html">An index, how a database finds rows</a>. <a href="index.html">All parts of level 2</a>.</p>
+</footer>
+</main>
+<script src="../assets/quiz.js"></script>
+<script>
+renderQuiz('quiz', [
+  {
+    q: 'A developer skips the guess and measures first. Afterwards, the developer writes in the ADR what the graphs showed, under the heading "my guess". What is lost?',
+    options: [
+      'Nothing: the ADR now holds the right answer',
+      'The chance to learn which idea was wrong',
+      'The numbers: a guess must come with them',
+    ],
+    correct: 1,
+    explain: 'A guess that is written first can be proved wrong, and that is its value: it shows which of your ideas about the shop does not hold. A guess that is written after a look at the graphs only repeats them. It cannot be wrong, so it teaches nothing. A guess needs no numbers: it comes before them.',
+  },
+  {
+    q: 'Which of these guesses about a slow web shop is the most useful one?',
+    options: [
+      'The gateway is slow: it is the newest part',
+      'The instances are too busy: CPU will be high',
+      'The database is slow: it always is under load',
+    ],
+    correct: 1,
+    explain: 'A good guess names one part and one cause, and says what the graphs should show if it is right. Then the graphs can prove it wrong: if the CPU stays low under load, this guess does not hold. The other two name a part, but nothing that a graph could show against them.',
+  },
+  {
+    q: 'A load is raised in steps. The p95 is 10 ms at 100 page loads a second, 10 ms at 200, 12 ms at 400 and 600 ms at 800. Where is the knee?',
+    options: [
+      'Between 100 and 200 page loads',
+      'Between 200 and 400 page loads',
+      'Between 400 and 800 page loads',
+    ],
+    correct: 2,
+    explain: 'The knee is the bend from flat to steep. Up to 400 page loads a second the p95 stays flat. Between 400 and 800 it shoots up. A next series of runs, with smaller steps between 400 and 800, would find the knee more exactly.',
+  },
+  {
+    q: 'A classmate says that their shop got slow at 400 page loads a second. On your laptop, the same code is still fast at 400. What do you do?',
+    options: [
+      'Raise the load until your knee shows',
+      'Report that the shop has no bottleneck',
+      'Take the numbers of the classmate instead',
+    ],
+    correct: 0,
+    explain: 'A knee belongs to one machine on one day. A load that was too much in somebody else\'s run may show nothing on yours. So raise the load in steps until the p95 of your own runs shoots up.',
+  },
+  {
+    q: 'Why load the shop at a fixed rate, and not with a fixed number of visitors who each wait for their response?',
+    options: [
+      'A fixed rate goes easier on a slow shop',
+      'A dashboard can only draw load at fixed rates',
+      'Waiting visitors send less when the shop gets slow',
+    ],
+    correct: 2,
+    explain: 'A visitor who waits for a response sends nothing in the meantime, so a slow shop gets fewer requests. A real crowd keeps coming. A fixed rate keeps starting page loads, whether the shop keeps up or not.',
+  },
+  {
+    q: 'The latency goes up. Which graph points at the bottleneck?',
+    options: [
+      'The one that climbs fastest with the latency',
+      'The one that lies flat against its maximum',
+      'The one that shows most errors per second',
+    ],
+    correct: 1,
+    explain: 'A line that lies flat against its maximum shows a part that is full: requests wait in line there. A graph that climbs with the latency may be a result of the slowness, not its cause.',
+  },
+  {
+    q: 'At the knee, a bank\'s dashboard shows: the latency is high at the gateway and in the instances, the CPU of the instances is high, and their connection pools have room. Where do the requests wait?',
+    options: [
+      'In the instances, which work at their limit',
+      'At the pools, where the database is slow',
+      'In the gateway, which passes requests on late',
+    ],
+    correct: 0,
+    explain: 'High CPU with room in the pools means that the instances themselves are busy. If the requests waited for the database, the pools would be full and the CPU low. If the gateway were slow, the latency in the instances would stay low.',
+  },
+  {
+    q: 'At the knee, the dashboard of a web shop shows: the latency is high at the gateway and in the instances, the CPU of the instances is low, and every pool is full while requests wait for a connection. What does that say?',
+    options: [
+      'The instances themselves work at their very limit',
+      'Requests wait for connections that come back late',
+      'The gateway passes the requests on too late',
+    ],
+    correct: 1,
+    explain: 'Full pools with waiting requests and a low CPU mean that the instances wait. The requests that hold the connections keep them too long, so the others stand in line. If the instances worked at their limit, their CPU would be high. If the gateway were slow, the latency in the instances would stay low.',
+  },
+  {
+    q: 'At the knee, the p95 at the gateway is far over the line, and the p95 in the instances stays low. Where do the requests wait?',
+    options: [
+      'In the gateway, or on the way to instances',
+      'At the pools, where connections come back too late',
+      'In the instances, which work at their very limit',
+    ],
+    correct: 0,
+    explain: 'The timer of an instance covers everything that happens inside it, its wait for a connection included. If that time stays low, the requests wait before they reach an instance: in the gateway, or on the way from the gateway to an instance.',
+  },
+  {
+    q: 'A resource is at 100% utilization. What must you check before you call it the bottleneck?',
+    options: [
+      'That work waits for it, and visitors notice',
+      'That its maximum cannot be raised any further',
+      'That every other resource is at 100% too',
+    ],
+    correct: 0,
+    explain: 'Brendan Gregg: "100% utilization is usually a sign of a bottleneck (check saturation and its effect to confirm)." A pool with all connections in use and nobody waiting is full, and it just keeps up. It is a bottleneck when requests wait for it and their latency suffers.',
+  },
+  {
+    q: 'The line of the requests that wait for a connection climbs together with the latency. What does that line show?',
+    options: [
+      'The cause: waiting requests slow the database',
+      'A result: connections come back too slowly',
+      'Nothing: such lines always climb under load',
+    ],
+    correct: 1,
+    explain: 'Requests wait because the requests ahead of them are slow to give their connections back. So the line is a result of the slowness. It does not show why those requests are slow: that question goes to the database.',
+  },
+  {
+    q: 'The search with the graphs ends at full connection pools. The database itself has no graph. What is the next move?',
+    options: [
+      'Give every pool more connections at once',
+      'Ask the database what a request does',
+      'Start more instances to share the waiting',
+    ],
+    correct: 1,
+    explain: 'A full part is a symptom, not yet the cause. A pool is full when it is too small, or when requests keep their connections too long. Only the database can say what a request does there all that time. More connections or more instances would be changes made on a guess.',
+  },
+  {
+    q: 'After a load test, the graphs of the gateway are empty, and the graphs of one instance show all the load. What is the most likely reason?',
+    options: [
+      'The gateway has no metrics URL at all',
+      'The load went straight to that one instance',
+      'The gateway spreads its load far too unevenly',
+    ],
+    correct: 1,
+    explain: 'The gateway counts only the requests that pass through it. If the load goes straight to one instance, the gateway sees nothing, and that one instance does the work of three. A gateway without a metrics URL would also give empty graphs, but then the three instances would still share the load.',
+  },
+  {
+    q: 'The graphs prove a written guess wrong. What happens to the guess in the ADR?',
+    options: [
+      'It is removed: a wrong guess helps nobody',
+      'It is rewritten to match what was found',
+      'It stays, next to what the graphs showed',
+    ],
+    correct: 2,
+    explain: 'A guess that is proved wrong did its job: it shows which idea about the shop did not hold. A guess that is rewritten afterwards only repeats what the graphs show.',
+  },
+  {
+    q: 'During a load test the latency climbs far over the line for too slow, and no request ends in an error. What do the errors add to the picture?',
+    options: [
+      'Nothing: a graph with no errors can go',
+      'The shop is not broken: it is slow',
+      'The load test must have sent too little',
+    ],
+    correct: 1,
+    explain: 'The four signals are read together. High latency with no errors means that every request still gets its response, only late: the shop is slow, not broken. That points the search at a part where requests wait, not at a part that fails.',
+  },
+  {
+    q: 'A developer guesses that the search is the slow part of a web shop. The load test only loads the pages of books: nobody searches. What can this test say about the guess?',
+    options: [
+      'It proves the guess wrong: nothing was slow',
+      'It proves the guess right: searches are slow',
+      'Nothing either way: this load never searches anything',
+    ],
+    correct: 2,
+    explain: 'A guess about one part can only be tested by a load that uses that part. In a load in which nobody searches, the shop never runs a search. So this test cannot show that the search is slow, and it cannot show that it is fast.',
+  },
+]);
+</script>
+</body>
+</html>

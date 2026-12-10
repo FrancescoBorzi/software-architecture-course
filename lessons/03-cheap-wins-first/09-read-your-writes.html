@@ -1,0 +1,285 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Read-your-writes, the buyer sees their own seat: Cheap Wins First, level 3</title>
+<link rel="stylesheet" href="../assets/style.css">
+<link rel="stylesheet" href="../assets/diagrams.css">
+</head>
+<body>
+<main>
+<header class="lesson-header">
+  <p class="kicker">Level 3, Cheap Wins First &middot; part 9 of 12 &middot; about 19 minutes</p>
+  <h1>Read-your-writes, the buyer sees their own seat</h1>
+</header>
+<p class="steps" data-steps="5">You need this for: step 5 of level 3.</p>
+
+<h2>The problem: Anna's seat still looks free</h2>
+<p>Anna clicks seat 12, and the shop holds it for her: the seat is hers for a few minutes. The page loads the seat map again, and seat 12 still looks free. Nothing is broken. The map came from the gateway's cache (<a href="06-a-shared-cache-in-front.html">Part 6</a>), from the app's cache or from the replica (<a href="07-a-read-replica.html">Part 7</a>), and each of them can be a moment behind. But Anna now thinks that her click failed.</p>
+
+<h2>The idea: mark the visitor, not the data</h2>
+<p>What Anna expects has a name: <strong>read-your-writes</strong>. After you change something, you see your own change. Everybody else may still see seat 12 as free for a few seconds. That is fine, because the map only shows the seats. When Bob clicks seat 12, the hold itself asks the primary.</p>
+<p>The first fix that comes to mind is to empty the caches after a hold. The instance that handled the hold can empty its own cache: that is invalidation (<a href="02-when-a-cache-forgets.html">Part 2</a>). But emptying that one cache is not enough:</p>
+<ul>
+  <li>If each instance has a cache of its own, Anna's next read may reach another instance, whose cache still has the old map.</li>
+  <li>The gateway's cache may answer her next read, with the map that it kept for her a moment ago. Nothing empties that cache.</li>
+  <li>The emptied cache fills up again from the replica, which may not have her hold yet. Then the cache probably keeps the old map once more, for its whole lifetime.</li>
+</ul>
+<p>So the app can mark Anna, not the data. Then her reads skip every cache on the server side and ask the primary, for a short time after her hold or her payment. This is called pinning a user to the primary.</p>
+<p>Why does a mark on the visitor work where emptying a cache does not? If the mark travels with each of Anna's requests, every place on the way sees it, whichever instance answers.</p>
+<figure class="diagram">
+<svg viewBox="0 0 640 226" role="img" aria-labelledby="d5-title">
+  <title id="d5-title">Two rows. Top, everybody else: the request for the seat map can be answered by the browser's own cache, by the gateway's cache or by the app's cache, each up to 5 seconds old in this example, or by the replica, which is a moment behind. Bottom, Anna right after her hold: her request carries a mark, passes the gateway without its cache and the instance without its cache, and is answered by the primary, which is never behind. Her browser's own cache stands before all of this in both rows and is not skipped.</title>
+  <defs>
+    <marker id="d5-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" class="dg-arrow" />
+    </marker>
+  </defs>
+  <text x="10" y="18" class="dg-label">Everybody else</text>
+  <rect x="10" y="28" width="120" height="56" rx="4" class="dg-box" />
+  <text x="70" y="52" text-anchor="middle" class="dg-text">browser</text>
+  <text x="70" y="70" text-anchor="middle" class="dg-muted">keeps responses 5 s</text>
+  <path d="M 130 56 L 158 56" class="dg-line" marker-end="url(#d5-arrow)" />
+  <rect x="160" y="28" width="140" height="56" rx="4" class="dg-box" />
+  <text x="230" y="52" text-anchor="middle" class="dg-text">gateway</text>
+  <text x="230" y="70" text-anchor="middle" class="dg-muted">keeps responses 5 s</text>
+  <path d="M 300 56 L 328 56" class="dg-line" marker-end="url(#d5-arrow)" />
+  <rect x="330" y="28" width="140" height="56" rx="4" class="dg-box" />
+  <text x="400" y="52" text-anchor="middle" class="dg-text">instance</text>
+  <text x="400" y="70" text-anchor="middle" class="dg-muted">keeps responses 5 s</text>
+  <path d="M 470 56 L 498 56" class="dg-line" marker-end="url(#d5-arrow)" />
+  <rect x="500" y="28" width="130" height="56" rx="10" class="dg-box" />
+  <text x="565" y="52" text-anchor="middle" class="dg-text">replica</text>
+  <text x="565" y="70" text-anchor="middle" class="dg-muted">a moment behind</text>
+
+  <text x="10" y="126" class="dg-label">Anna, right after her hold: her requests carry a mark</text>
+  <rect x="10" y="136" width="120" height="56" rx="4" class="dg-box-bad" />
+  <text x="70" y="160" text-anchor="middle" class="dg-text">browser</text>
+  <text x="70" y="178" text-anchor="middle" class="dg-bad">cache not skipped</text>
+  <path d="M 130 164 L 158 164" class="dg-line" marker-end="url(#d5-arrow)" />
+  <rect x="160" y="136" width="140" height="56" rx="4" class="dg-core" />
+  <text x="230" y="160" text-anchor="middle" class="dg-text">gateway</text>
+  <text x="230" y="178" text-anchor="middle" class="dg-good">cache skipped</text>
+  <path d="M 300 164 L 328 164" class="dg-line" marker-end="url(#d5-arrow)" />
+  <rect x="330" y="136" width="140" height="56" rx="4" class="dg-core" />
+  <text x="400" y="160" text-anchor="middle" class="dg-text">instance</text>
+  <text x="400" y="178" text-anchor="middle" class="dg-good">cache skipped</text>
+  <path d="M 470 164 L 498 164" class="dg-line" marker-end="url(#d5-arrow)" />
+  <rect x="500" y="136" width="130" height="56" rx="10" class="dg-core" />
+  <text x="565" y="160" text-anchor="middle" class="dg-text">primary</text>
+  <text x="565" y="178" text-anchor="middle" class="dg-good">never behind</text>
+  <text x="10" y="216" class="dg-muted">Her browser sends no request at all while its own kept map is under 5 seconds old.</text>
+</svg>
+<figcaption>Everybody else may get the seat map from a cache or from the replica. In this example, each cache keeps a response for 5 seconds. Right after her hold, Anna's requests carry a mark. So the gateway and the instance skip their caches, and the primary answers. Only her browser's own cache is not skipped.</figcaption>
+</figure>
+
+<h2>What a mark must do</h2>
+<p>Whatever the mark is, three things have to happen:</p>
+<ol>
+  <li>Something sets the mark when Anna holds a seat or pays.</li>
+  <li>Every place on the server side that can hand out an old map sees the mark and steps aside. Those places are the gateway's cache, the app's cache, and the code that sends a read to the replica.</li>
+  <li>The mark ends. Otherwise all of Anna's reads stay on the primary, and the caches and the replica do nothing for her any more.</li>
+</ol>
+<p>The response to a marked request should not be kept by any cache. If a cache kept it, Anna's next marked read could get it back from there, a few seconds old: for example right after her payment. So that response can go out with a header that tells every cache not to keep it (<a href="05-http-caching.html">Part 5</a>).</p>
+
+<h2>The choices</h2>
+<p><strong>Where the mark lives.</strong> Two ways:</p>
+<ul>
+  <li><p><strong>A cookie.</strong> The browser sends a cookie back with each later request, so the gateway and the instance both see it. And a cookie can end by itself: with <code>Max-Age</code>, the browser deletes it after that many seconds (<a href="https://developer.mozilla.org/en-US/docs/Web/HTTP/Guides/Cookies">MDN, Using HTTP cookies</a>).</p>
+  <p>The price: a cookie is in the visitor's hands. A visitor who sends it on every request probably keeps all their reads on the primary, unless the server can tell its own cookies from made-up ones.</p></li>
+  <li><strong>A field in Anna's session.</strong> The instance can read it. But a session's content is kept on the server side (level 1), and the gateway does not look there. So the gateway probably cannot act on such a mark, and its cache does not step aside.</li>
+</ul>
+<p><strong>How the gateway's cache steps aside.</strong> For a mark in a cookie, two ways again:</p>
+<ul>
+  <li><p><strong>A route of their own for the marked requests.</strong> The gateway can pick a route by a cookie. Spring Cloud Gateway has a route predicate for that: a condition that a request must meet to take a route (<a href="06-a-shared-cache-in-front.html">Part 6</a>). The predicate is named <code>Cookie</code>, and it takes the cookie's name and a Java regular expression for its value.</p>
+  <p>Its documentation shows <code>Cookie=chocolate, ch.p</code>: a cookie named <code>chocolate</code> whose value matches <code>ch.p</code> (<a href="https://docs.spring.io/spring-cloud-gateway/reference/spring-cloud-gateway-server-webflux/request-predicates-factories.html">Spring Cloud Gateway's documentation</a>). The <code>.</code> stands for any one character, so the value <code>chip</code> fits.</p>
+  <p>A route with such a predicate and without a cache filter passes the marked requests on. The price is one more route, and the order of the routes counts here too (<a href="06-a-shared-cache-in-front.html">Part 6</a>).</p></li>
+  <li><p><strong>No new route.</strong> This gateway finds a kept response by the address and the cookies of the request (<a href="06-a-shared-cache-in-front.html">Part 6</a>). So Anna's first request with the new cookie probably finds nothing kept. And if its response says that no cache may keep it, the filter keeps nothing for her later requests either.</p>
+  <p>The price: this way rests on how this one gateway finds its kept responses. A cache that goes by the address alone would answer Anna with the old map.</p></li>
+</ul>
+<p><strong>How long the mark lasts.</strong> Two ways:</p>
+<ul>
+  <li><p><strong>A fixed time.</strong> The time must cover how far behind the server side can be. When the mark is gone, Anna's reads go back to the caches and the replica. By then, none of them may still hand out a map from before her hold.</p>
+  <p>Say the app's cache and the gateway's cache each keep a map for 5 seconds. The gateway may fetch a map that the app's cache has already kept for almost 5 seconds, and keep it for 5 more. So an old map can last about 10 seconds in the two caches (<a href="10-how-stale-each-response-may-be.html">Part 10</a>), and the replica's lag adds to that. Then a mark of 30 seconds leaves room.</p>
+  <p>The price: a fixed time does not check whether the replica has caught up. So when the replica is far behind, Anna can see her seat as free again once the mark is gone.</p></li>
+  <li><p><strong>An exact way: wait for a position in the log.</strong> At Anna's write, the app would note how far the primary's write-ahead log has got (<a href="07-a-read-replica.html">Part 7</a>), and keep that position with her mark. Her next read on the replica would first wait until the replica has replayed the log up to that point.</p>
+  <p>PostgreSQL 19 has a command for this wait, <code>WAIT FOR LSN</code> (LSN: a position in the log), described under "Read-Your-Writes Consistency" (<a href="https://www.postgresql.org/docs/current/warm-standby.html">PostgreSQL docs</a>, read in December 2026). Ticket Drop's launcher starts Postgres 18, and the docs of version 18 have no such section. So in Ticket Drop, this way needs a newer Postgres first.</p>
+  <p>The wait is exact, but it is more work. And it covers the replica only: a cache on the way can still hand out an older map.</p></li>
+</ul>
+
+<h2>The hole: the browser's own cache</h2>
+<p>The mark makes the server side fresh. But one cache stands before all of it: Anna's own browser. Say the seat map comes with the header <code>Cache-Control: max-age=5</code>. Then her browser can show the map again for 5 seconds without asking anybody.</p>
+<p>Say Anna clicks seat 12 one second after the map loaded. The hold is made, and the page asks for the map again. Her browser answers from its own cache, with the map from one second ago, where seat 12 is still free. No request leaves the browser, so nobody sees the mark.</p>
+<p>So read-your-writes must get past every cache on the way, the browser's own included. A client that keeps no responses, such as <code>curl</code>, never meets this hole.</p>
+<p>Two ways to close it:</p>
+<ul>
+  <li><p><strong>The page asks past the browser's cache.</strong> After the visitor's own change, the page's script loads the data with the option <code>cache: "reload"</code>. With it, the browser fetches from the server "without first looking in the cache" (<a href="https://developer.mozilla.org/en-US/docs/Web/API/Request/cache">MDN</a>). So the request leaves the browser, and it carries the mark. In the page of a web shop, such a request looks like this:</p>
+  <pre><code>const response = await fetch("/api/products/42", <mark>{ cache: "reload" }</mark>);</code></pre>
+  <p>Only the load right after the visitor's own change needs the option. Every other load can still be answered from the browser's cache.</p></li>
+  <li><strong>The browsers get no lifetime.</strong> The app sends <code>max-age=0</code> for the browsers, and <code>s-maxage</code> for the shared caches (<a href="05-http-caching.html">Part 5</a>). Then no browser reuses a map without asking. The price: every load of every visitor becomes a request. And behind a cache that rewrites <code>max-age</code>, this way probably fails (see the FAQ).</li>
+</ul>
+
+<h2>Traps</h2>
+<ul>
+  <li>If only the instance's cache is emptied, and no visitor is marked, that looks right only with one instance, no cache in the gateway and no replica.</li>
+  <li>If the reads of every logged-in visitor go to the primary, that works. But the primary then probably gets back almost all the reads that the replica had taken over, because Ticket Drop's page asks every visitor to log in first.</li>
+  <li>If the page sends <code>cache: "reload"</code> on every load of the map, no load is answered from the browser's cache any more. With that option, the browser always fetches from the server (MDN). So every load of every visitor travels at least to the gateway.</li>
+</ul>
+
+<dl class="terms">
+  <dt>Read-your-writes</dt>
+  <dd>After you change something, you see your change. A lagging replica or a cache breaks it. A usual fix: right after a write, that user's reads skip the server's caches and go to the primary.</dd>
+</dl>
+
+<details>
+  <summary>FAQ (1 question)</summary>
+  <p><strong>Can't we send <code>max-age=0</code> for the browsers and <code>s-maxage=5</code> for the gateway?</strong> Probably not behind Spring Cloud Gateway's cache filter. Its documentation says what the filter does when the app's response has a <code>max-age</code>: it rewrites the value, to the seconds that its own kept response has left. So the browsers would get a <code>max-age</code> of up to 5 seconds again.</p>
+</details>
+
+<h2>Check yourself</h2>
+<div id="quiz"></div>
+<p>Primary source: <a href="https://www.allthingsdistributed.com/2008/12/eventually_consistent.html">Werner Vogels (Amazon's CTO), Eventually Consistent, Revisited</a>. Read the list of guarantees, with read-your-writes in it.</p>
+
+<hr>
+<footer class="lesson-footer">
+  <p>Previous: <a href="08-reads-on-the-replica.html">Reads on the replica, decisions on the primary</a>. Next: <a href="10-how-stale-each-response-may-be.html">How stale each response may be</a>. <a href="index.html">All parts of level 3</a>.</p>
+</footer>
+</main>
+<script src="../assets/quiz.js"></script>
+<script>
+renderQuiz('quiz', [
+{
+    q: 'After Anna\'s hold, Bob still sees seat 12 as free for some seconds. Does that break read-your-writes, and can it hurt?',
+    options: [
+      'Yes: Bob could now get the same seat too',
+      'No: it covers Anna\'s reads; Bob\'s hold is refused',
+      'Yes: every visitor must see each change at once',
+    ],
+    correct: 1,
+    explain: 'Read-your-writes is a promise to the one who made the change: Anna must see her own hold. Everybody else may still see the old map for a moment. And that old map cannot give Bob the seat: when he clicks, the hold itself asks the primary, which refuses it.',
+  },
+  {
+    q: 'After Anna\'s hold, the instance that handled it empties its own cache. Three instances run, each with a cache of its own, behind a gateway with a cache. Why can Anna still see seat 12 as free?',
+    options: [
+      'Another instance or the gateway still has the old map',
+      'Her browser alone is to blame: the server is fresh',
+      'The primary has not saved her hold at that moment',
+    ],
+    correct: 0,
+    explain: 'Emptying one cache reaches one place. Anna\'s next read may be answered by the gateway\'s cache, or by another instance whose cache still has the old map. So the server side is not fresh yet. The hold itself is saved on the primary before the instance answers her, whatever the caches do.',
+  },
+  {
+    q: 'Say the mark lasts 30 seconds. What must that time be longer than?',
+    options: [
+      'How long a hold keeps the seat for Anna',
+      'How long Anna needs to click the seat again',
+      'How far behind the caches and replica can be',
+    ],
+    correct: 2,
+    explain: 'When the mark is gone, Anna\'s reads go back to the caches and the replica. By then, they must no longer hand out a map from before her hold. So the time must cover the lifetimes of the caches on the way, and the replica\'s lag on top.',
+  },
+  {
+    q: 'The mark ends after a fixed time. At that moment, the replica is a full minute behind. What can Anna see on her next read?',
+    options: [
+      'Her own seat as free again, from the replica',
+      'Her own seat as held: the mark was enough',
+      'An error, because the replica then refuses her reads',
+    ],
+    correct: 0,
+    explain: 'A fixed time does not check whether the replica has caught up. Without the mark, her read may go to the replica, which does not have her hold yet. A replica that is behind refuses nothing: it answers with what it has. The exact way would wait until the replica has replayed the log up to her write.',
+  },
+  {
+    q: 'A test client that keeps no responses shows Anna\'s seat as held right after her hold. What does that say about a real browser?',
+    options: [
+      'The same happens there: browsers send the mark too',
+      'Not everything: a browser may reuse its own map',
+      'It fails there: browsers drop marks after a hold',
+    ],
+    correct: 1,
+    explain: 'A browser has a cache of its own. While its kept map is fresh, it may show that map again and send no request, so nobody sees the mark. A client without a cache never meets that.',
+  },
+  {
+    q: 'A team keeps the mark in a field of the visitor\'s session, not in a cookie. Which place that must step aside can then not see the mark?',
+    options: [
+      'The instance, with the app\'s cache',
+      'The code that picks the database',
+      'The gateway, with its response cache',
+    ],
+    correct: 2,
+    explain: 'A session\'s content is kept on the server side, where the instances read it. The gateway sees only the request, so it cannot pick a route by such a mark, and its cache does not step aside. A cookie is part of the request itself, so the gateway can see it.',
+  },
+  {
+    q: 'A team sends the reads of every logged-in visitor to the primary, so that everybody sees their own changes. What is the price?',
+    options: [
+      'Logged-in visitors would then see older data than before',
+      'The primary gets back the reads the replica took',
+      'The replica then falls behind, because nobody reads it',
+    ],
+    correct: 1,
+    explain: 'It works: the primary is never behind. But when most visitors are logged in, most reads land on the primary again, and the replica has taken over almost nothing. A mark that ends after a short time sends only the reads right after a change to the primary.',
+  },
+  {
+    q: 'A page loads the seat map again right after the visitor\'s own hold. The browser\'s cache still holds a fresh map. What makes that one load go to the server?',
+    options: [
+      'The option cache: "reload" on that one request',
+      'The mark: marked requests always leave the browser',
+      'Nothing special: a second load always asks again',
+    ],
+    correct: 0,
+    explain: 'While its kept map is fresh, the browser answers a load from its own cache and sends nothing, mark or no mark. The mark only travels with a request that leaves the browser. With cache: "reload", the browser fetches from the server without first looking in its cache.',
+  },
+  {
+    q: 'A page\'s script passes cache: "reload" on every load of the seat map, not only after the visitor\'s own change. What is lost?',
+    options: [
+      'The mark: a reload request can carry no cookies',
+      'Nothing: reload changes only what the browser then shows',
+      'The browser\'s cache: every load is now a request',
+    ],
+    correct: 2,
+    explain: 'With that option, the browser always fetches from the server, without first looking in its cache. So no load is answered from the browser\'s cache any more, and every load travels at least to the gateway. Only the load right after the visitor\'s own change needs the option.',
+  },
+  {
+    q: 'To close the hole, an app sends "max-age=0" for the browsers and an "s-maxage" for the shared caches. What is the price?',
+    options: [
+      'Shared caches then keep no seat map either',
+      'Every load of every visitor becomes a request',
+      'Visitors then see seat maps that are older',
+    ],
+    correct: 1,
+    explain: 'With max-age=0, no browser reuses a map without asking, so each load of each visitor is a request. The shared caches still keep the map: they read s-maxage. And the maps do not get older. Behind a cache that rewrites max-age, this way probably fails altogether.',
+  },
+  {
+    q: 'Another way waits until the replica has replayed the log up to Anna\'s write. What does that gain over a mark with a fixed time?',
+    options: [
+      'It is exact: it follows the replica\'s lag',
+      'It also gets her reads past the caches',
+      'It works on every version of Postgres too',
+    ],
+    correct: 0,
+    explain: 'A fixed time is a guess at how far behind the replica can be. The wait checks it: Anna\'s read goes on when the replica really has her write. But it covers the replica only, so a cache on the way can still hand out an older map. And the command for it exists only from PostgreSQL 19 on.',
+  },
+  {
+    q: 'A team adds no route for the marked requests. It relies on this: a request with a new cookie finds nothing kept in the gateway\'s cache. What does that way rest on?',
+    options: [
+      'A cookie that every shared cache must obey',
+      'How this one gateway finds its kept responses',
+      'A header that empties the gateway\'s whole cache',
+    ],
+    correct: 1,
+    explain: 'This gateway finds a kept response by the address and the cookies of the request, so a new cookie means that nothing kept fits. That is how this one gateway works, not a rule for shared caches. A cache that goes by the address alone would answer Anna with the old map. The other way, a route of its own without a cache filter, does not depend on that, and costs one more route.',
+  },
+  {
+    q: 'Say the gateway\'s cache keeps the response to Anna\'s first marked request, under her cookies. She pays 2 seconds later, and the page loads the map again. What can she see?',
+    options: [
+      'Her seat as sold: marked requests skip caches',
+      'Her seat as free again, from the replica',
+      'Her seat as held, from the gateway\'s cache',
+    ],
+    correct: 2,
+    explain: 'A kept response is handed out again to a request that fits it, and Anna\'s next request has the same address and the same cookies. So she gets the map from before her payment. That is why the response to a marked request goes out with a header that tells every cache not to keep it.',
+  },
+]);
+</script>
+</body>
+</html>

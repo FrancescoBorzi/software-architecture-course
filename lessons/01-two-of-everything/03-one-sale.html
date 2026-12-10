@@ -1,0 +1,424 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>One sale, all or nothing, with a transaction, a lock on the row and constraints: Two of Everything, level 1</title>
+<link rel="stylesheet" href="../assets/style.css">
+<link rel="stylesheet" href="../assets/diagrams.css">
+</head>
+<body>
+<main>
+<header class="lesson-header">
+  <p class="kicker">Level 1, Two of Everything &middot; part 3 of 9 &middot; about 26 minutes</p>
+  <h1>One sale, all or nothing, with a transaction, a lock on the row and constraints</h1>
+</header>
+<p class="steps" data-steps="2 3">You need this for: steps 2 and 3 of level 1.</p>
+
+
+<h2>The problem: a double click pays twice</h2>
+<p>Anna has reserved seat A1, and clicks "pay". She is impatient, and clicks again. The app takes her money twice, and writes two orders for one seat.</p>
+<p>Buying a seat takes two clicks: the first holds the seat (<a href="02-a-race-for-one-seat.html">Part 2</a>), and the second pays. For a payment, the app does four things in a row:</p>
+<ol>
+  <li>It reads the seat's row, and checks that Anna still has the seat reserved.</li>
+  <li>It asks the payment provider to take the money. The payment provider is another company's system, which the app calls over HTTP.</li>
+  <li>It marks the seat as sold, in the table <code>seats</code>.</li>
+  <li>It adds a row for the sale to the table <code>orders</code>.</li>
+</ol>
+<p>Both clicks read the seat's row while it still says "held by Anna". So both pass the check, and both go on to pay. It is check-then-act again: the code checks a thing, and acts on it a moment later (<a href="02-a-race-for-one-seat.html">Part 2</a>).</p>
+
+<h2>First: a transaction keeps the writes together</h2>
+<p>Marking the seat sold and adding the order are writes. If the app stops between the two, the seat is sold, and no order says to whom. A database <strong>transaction</strong> prevents that. In the words of PostgreSQL's documentation, it "bundles multiple steps into a single, all-or-nothing operation" (<a href="https://www.postgresql.org/docs/18/tutorial-transactions.html">Transactions</a>).</p>
+<p>The app already runs the four things in one transaction. It does so by hand, with JDBC. JDBC is Java's standard way to talk to a database. A <code>Connection</code> is one open line to that database, and <code>dataSource</code> is the object that hands out the connections:</p>
+<pre><code>try (Connection connection = dataSource.getConnection()) {
+    <mark>connection.setAutoCommit(false);</mark>
+    try {
+        <span class="cm">// ... read the seat, ask the payment provider,</span>
+        <span class="cm">// ... UPDATE seats, INSERT INTO orders</span>
+        <mark>connection.commit();</mark>
+    } catch (Exception e) {
+        <mark>connection.rollback();</mark>
+    }
+}</code></pre>
+<ul>
+  <li><code>setAutoCommit(false)</code>: starts the transaction. From here on, no write is final.</li>
+  <li><code>commit()</code>: makes all the writes final, at once.</li>
+  <li><code>rollback()</code>: undoes all of them.</li>
+</ul>
+<p>So the transaction keeps the two writes together. But it does not stop the double click. Each click runs a transaction of its own. A plain read does not wait for another transaction. So both clicks read "held by Anna", both pass the check, and both transactions do all four things.</p>
+
+<h2>Why the check cannot simply move into the write</h2>
+<p>For a hold, the check can move into the <code>UPDATE</code> (<a href="02-a-race-for-one-seat.html">Part 2</a>). For a payment, with the four things in this order, it cannot. Between the check and the writes, the app calls the payment provider. And one SQL statement cannot hold an HTTP call.</p>
+<p>So the sale needs a guard before the payment: something that stops the second click before it pays. This part shows two ways to build that guard.</p>
+
+<h2>Way 1: lock the seat's row when the app reads it</h2>
+<p>In Postgres, the read of a row can get two more words, <code>FOR UPDATE</code>. The line below shows them on another example: a bank that reads the balance of an account before it takes money from that account.</p>
+<pre><code>SELECT balance FROM accounts WHERE id = ? <mark>FOR UPDATE</mark></code></pre>
+<p><code>FOR UPDATE</code> means: I read this row, and I am going to change it. Postgres then locks the row until the transaction ends. A plain <code>SELECT</code> of another transaction can still read the row. But a second <code>SELECT … FOR UPDATE</code> of the same row waits, and so does an <code>UPDATE</code> of it.</p>
+<p>When the first transaction ends, the waiting transaction goes on, and gets the row as it is by then (<a href="https://www.postgresql.org/docs/18/explicit-locking.html#LOCKING-ROWS">PostgreSQL, Row-Level Locks</a>).</p>
+<p>The picture shows what such a lock would do for Anna's two clicks, if the sale read the seat's row with it:</p>
+<figure class="diagram">
+<svg viewBox="0 0 640 310" role="img" aria-labelledby="d6-title">
+  <title id="d6-title">Click 1 locks the seat's row with SELECT FOR UPDATE and asks the payment provider. Click 2 asks for the same lock and waits. Click 1 marks the seat sold, adds the order and commits. Click 2 then gets the row, finds it sold, and is refused with status 409.</title>
+  <defs>
+    <marker id="d6-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" class="dg-arrow" />
+    </marker>
+  </defs>
+  <rect x="15" y="14" width="110" height="34" rx="4" class="dg-box" />
+  <text x="70" y="36" text-anchor="middle" class="dg-label">Provider</text>
+  <rect x="165" y="14" width="110" height="34" rx="4" class="dg-box" />
+  <text x="220" y="36" text-anchor="middle" class="dg-label">Click 1</text>
+  <rect x="335" y="14" width="110" height="34" rx="4" class="dg-core" />
+  <text x="390" y="36" text-anchor="middle" class="dg-label">Postgres</text>
+  <rect x="505" y="14" width="110" height="34" rx="4" class="dg-box" />
+  <text x="560" y="36" text-anchor="middle" class="dg-label">Click 2</text>
+  <line x1="70" y1="48" x2="70" y2="272" class="dg-lifeline" />
+  <line x1="220" y1="48" x2="220" y2="272" class="dg-lifeline" />
+  <line x1="390" y1="48" x2="390" y2="146" class="dg-lifeline" />
+  <line x1="390" y1="186" x2="390" y2="272" class="dg-lifeline" />
+  <line x1="560" y1="48" x2="560" y2="272" class="dg-lifeline" />
+
+  <path d="M 220 80 L 388 80" class="dg-line" marker-end="url(#d6-arrow)" />
+  <text x="305" y="73" text-anchor="middle" class="dg-mono">SELECT … FOR UPDATE</text>
+  <path d="M 390 104 L 222 104" class="dg-line dg-dashed" marker-end="url(#d6-arrow)" />
+  <text x="305" y="98" text-anchor="middle" class="dg-text">held by Anna</text>
+
+  <path d="M 560 128 L 392 128" class="dg-line" marker-end="url(#d6-arrow)" />
+  <text x="475" y="121" text-anchor="middle" class="dg-mono">SELECT … FOR UPDATE</text>
+
+  <rect x="338" y="146" width="104" height="40" rx="4" class="dg-soft" />
+  <text x="390" y="163" text-anchor="middle" class="dg-text">row locked</text>
+  <text x="390" y="178" text-anchor="middle" class="dg-muted">click 2 waits</text>
+
+  <path d="M 220 168 L 72 168" class="dg-line" marker-end="url(#d6-arrow)" />
+  <text x="146" y="161" text-anchor="middle" class="dg-text">take the money</text>
+  <path d="M 70 192 L 218 192" class="dg-line dg-dashed" marker-end="url(#d6-arrow)" />
+  <text x="146" y="186" text-anchor="middle" class="dg-text">paid</text>
+
+  <path d="M 220 222 L 388 222" class="dg-line" marker-end="url(#d6-arrow)" />
+  <text x="305" y="215" text-anchor="middle" class="dg-mono">UPDATE, INSERT, COMMIT</text>
+  <path d="M 390 252 L 558 252" class="dg-line dg-dashed" marker-end="url(#d6-arrow)" />
+  <text x="475" y="246" text-anchor="middle" class="dg-bad">sold: status 409</text>
+
+  <text x="320" y="298" text-anchor="middle" class="dg-muted">One payment. The second click waited for the lock, then found the seat sold.</text>
+</svg>
+<figcaption>Click 1 locks the seat's row and asks the payment provider. Click 2 asks for the same lock, and must wait. Click 1 marks the seat sold, adds the order and commits. Only then does click 2 get the row. The row now says sold, so click 2 is refused with status 409. The payment provider was asked once.</figcaption>
+</figure>
+<p>This is a <strong>pessimistic lock</strong>: the code expects that somebody else wants the row, so it locks the row before it looks.</p>
+
+<h2>Way 2: mark the seat sold first, then pay</h2>
+<p>The second way changes the order of the four things. Inside the one transaction, the sale first marks the seat as sold, and pays after that. It marks the seat with an atomic conditional update (<a href="02-a-race-for-one-seat.html">Part 2</a>). The <code>WHERE</code> of that update carries the check: the seat is held, by this visitor, and the hold has not run out yet.</p>
+<p>Anna's first click locks the seat's row with its update, until its transaction commits. The update of her second click waits for that lock. Then Postgres checks the <code>WHERE</code> of the second update again, on the row as it is by then (<a href="https://www.postgresql.org/docs/18/transaction-iso.html">PostgreSQL, Transaction Isolation</a>). The row says sold, so the update changes 0 rows, and the second click is refused before it pays.</p>
+<p>If the payment of the first click fails, the rollback undoes its update, and Anna holds the seat again.</p>
+
+<h2>The two ways side by side</h2>
+<div class="table-scroll">
+<table>
+  <tr><th></th><th>Way 1: a lock at the read</th><th>Way 2: a conditional update before the payment</th></tr>
+  <tr><td>What changes in the sale</td><td>The read asks for a lock. The order of the four things stays</td><td>The order: the seat is marked sold before the payment</td></tr>
+  <tr><td>How the second click is stopped</td><td>It waits at its read, and then finds the seat sold</td><td>It waits at its update, and then changes 0 rows</td></tr>
+  <tr><td>If the payment fails</td><td>Nothing was written yet</td><td>The rollback undoes the update, so the visitor holds the seat again</td></tr>
+  <tr><td>What it costs</td><td>The seat's row stays locked, and one database connection stays busy, until the payment provider has taken the money ("The price", below)</td><td>The same</td></tr>
+</table>
+</div>
+<p>Which way the sale takes is your choice. The rest of this part says "a guard before the payment" for either of them.</p>
+
+<h2>What a rollback cannot undo</h2>
+<p>A rollback undoes SQL, and nothing else. The payment happened at the payment provider, in another company's system. No rollback in Ticket Drop's database reaches it.</p>
+<p>So the order of the four things matters:</p>
+<ul>
+  <li>If the payment fails, the rollback undoes whatever the sale wrote before it, and the visitor is told that the payment did not go through.</li>
+  <li>If the payment succeeds and a write after it fails, the database undoes the writes, but the money stays taken. The visitor has paid, and has no ticket.</li>
+</ul>
+<figure class="diagram">
+<svg viewBox="0 0 640 184" role="img" aria-labelledby="d7-title">
+  <title id="d7-title">One sale as one transaction on one connection. Inside it, four things happen in a row, as the app does them today: read and check the seat's row, ask the payment provider, mark the seat sold, add the order. Then comes the commit. The call to the payment provider is marked: a rollback cannot undo it.</title>
+  <defs>
+    <marker id="d7-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" class="dg-arrow" />
+    </marker>
+  </defs>
+  <text x="10" y="20" class="dg-muted">the transaction starts</text>
+  <text x="630" y="20" text-anchor="end" class="dg-muted">commit</text>
+  <rect x="10" y="30" width="620" height="92" rx="6" class="dg-soft" />
+  <text x="24" y="50" class="dg-muted">one transaction, on one connection</text>
+
+  <rect x="22" y="62" width="136" height="46" rx="4" class="dg-box" />
+  <text x="90" y="82" text-anchor="middle" class="dg-text">read the seat's row</text>
+  <text x="90" y="99" text-anchor="middle" class="dg-muted">SQL</text>
+  <path d="M 158 85 L 172 85" class="dg-line" marker-end="url(#d7-arrow)" />
+
+  <rect x="174" y="62" width="136" height="46" rx="4" class="dg-box-bad" />
+  <text x="242" y="82" text-anchor="middle" class="dg-text">ask the provider</text>
+  <text x="242" y="99" text-anchor="middle" class="dg-muted">an HTTP call</text>
+  <path d="M 310 85 L 324 85" class="dg-line" marker-end="url(#d7-arrow)" />
+
+  <rect x="326" y="62" width="136" height="46" rx="4" class="dg-box" />
+  <text x="394" y="82" text-anchor="middle" class="dg-text">mark the seat sold</text>
+  <text x="394" y="99" text-anchor="middle" class="dg-muted">SQL</text>
+  <path d="M 462 85 L 476 85" class="dg-line" marker-end="url(#d7-arrow)" />
+
+  <rect x="478" y="62" width="140" height="46" rx="4" class="dg-box" />
+  <text x="548" y="82" text-anchor="middle" class="dg-text">add the order</text>
+  <text x="548" y="99" text-anchor="middle" class="dg-muted">SQL</text>
+
+  <path d="M 242 150 L 242 112" class="dg-line-bad dg-dashed" />
+  <text x="242" y="168" text-anchor="middle" class="dg-bad">a rollback cannot undo this call</text>
+</svg>
+<figcaption>One sale is one transaction, on one connection. The picture shows the four things in the order in which the app does them today. Three of them are SQL: read the seat's row, mark the seat sold, add the order. A rollback undoes the two writes. It cannot undo the payment, an HTTP call that happened at the payment provider.</figcaption>
+</figure>
+<p>A transaction alone cannot fix that case, in which the visitor has paid and has no ticket. The app has two ways out. It can give the money back. Or it can ask the payment provider later whether the payment went through, and if it did, finish the sale. Later levels come back to this case (the FAQ below).</p>
+
+<h2>The safety net: constraints</h2>
+<p>A guard before the payment protects one path through the code: this method, as it is written today. If a developer adds a second way to sell a seat next year and forgets the guard, that new path can sell the seat again. The NexEd page asks: "what would still protect your customers if someone wrote a bug in the app next year?"</p>
+<p>The answer is a rule in the table itself. Such a rule is called a <strong>constraint</strong>. Postgres checks it on every write, whichever code sends the write. Its documentation: "If a user attempts to store data in a column that would violate a constraint, an error is raised" (<a href="https://www.postgresql.org/docs/18/ddl-constraints.html">PostgreSQL, Constraints</a>).</p>
+<p>Two kinds of constraint matter here. The first is a unique constraint: a value may stand in one row only. Here is one in another shop. A web shop writes at most one invoice for each order, so its table <code>invoices</code> gets this line:</p>
+<pre><code>CREATE TABLE invoices (
+  <span class="cm">-- ... the columns, order_id among them</span>
+  <mark>UNIQUE (order_id)</mark>
+);</code></pre>
+<p>In Ticket Drop, a constraint can keep the invariant "a seat is sold at most once" (<a href="02-a-race-for-one-seat.html">Part 2</a>) in a table itself. Which table and which column that takes is yours to find.</p>
+<p>The second kind is a check constraint: a value must pass a test. The table <code>seats</code> already has one, on its column <code>status</code>. No code can store a seat with the status <code>reserved</code>, or with a typing mistake:</p>
+<pre><code>status text … <mark>CHECK (status IN ('free', 'held', 'sold'))</mark></code></pre>
+
+<h2>What the guard stops, and what the constraint stops</h2>
+<div class="table-scroll">
+<table>
+  <tr><th>The sale has only</th><th>A double click</th><th>A new path in the code that forgets the guard</th></tr>
+  <tr><td>A guard before the payment</td><td>Stopped. The second click waits, and is refused before any payment</td><td>Not stopped. That path can sell the seat again</td></tr>
+  <tr><td>A constraint for "sold at most once"</td><td>Half stopped. In a double click, both clicks read the seat before either one commits. The constraint is checked only at the write that would break it, and the writes come after the payment. So probably that write is refused, but only after the second payment was taken</td><td>Stopped. The table takes no write that breaks the rule, whatever the code does</td></tr>
+  <tr><td>Both</td><td>Stopped, before any payment</td><td>Stopped</td></tr>
+</table>
+</div>
+<p>The table shows what each of the two stops. With the constraint, the database never records a second sale of a seat, whatever the code does. So the constraint is the last line of defence. But it is no replacement for a guard before the payment. Without such a guard, a second payment can still go through before the write of the second sale is refused.</p>
+
+
+<h2>The price: a lock and a connection wait for the payment</h2>
+<p>With either way, the sale keeps two things for as long as the payment provider takes: a lock on the seat's row, and one connection to the database.</p>
+<p>An app does not open a new connection for each request. It keeps a fixed number of connections open, and lends them out to the requests. That set of connections is called a connection pool.</p>
+<p>Each instance of Ticket Drop, which is one running app, has a pool of 10 connections. So at most 10 of its requests can use the database at the same moment. That 10 is a setting of the app, and it is also the default of <a href="https://github.com/brettwooldridge/HikariCP">HikariCP</a>, Spring Boot's connection pool (its README, read in December 2026).</p>
+<p>If the payment provider gets slow and takes 8 seconds for a payment, ten payments at the same moment use all 10 connections of an instance. Then every other request to that instance waits for a connection, even a request for the seat map (HikariCP's README).</p>
+<figure class="diagram">
+<svg viewBox="0 0 640 130" role="img" aria-labelledby="d8-title">
+  <title id="d8-title">The pool of 10 database connections of one instance. Each connection is used by a sale that waits 8 seconds for the payment provider. The next request to that instance waits for a free connection.</title>
+  <text x="296" y="22" text-anchor="middle" class="dg-label">The connection pool of one instance: 10 connections</text>
+  <rect x="40" y="38" width="44" height="36" rx="4" class="dg-box-bad" />
+  <text x="62" y="61" text-anchor="middle" class="dg-bad">8 s</text>
+  <rect x="92" y="38" width="44" height="36" rx="4" class="dg-box-bad" />
+  <text x="114" y="61" text-anchor="middle" class="dg-bad">8 s</text>
+  <rect x="144" y="38" width="44" height="36" rx="4" class="dg-box-bad" />
+  <text x="166" y="61" text-anchor="middle" class="dg-bad">8 s</text>
+  <rect x="196" y="38" width="44" height="36" rx="4" class="dg-box-bad" />
+  <text x="218" y="61" text-anchor="middle" class="dg-bad">8 s</text>
+  <rect x="248" y="38" width="44" height="36" rx="4" class="dg-box-bad" />
+  <text x="270" y="61" text-anchor="middle" class="dg-bad">8 s</text>
+  <rect x="300" y="38" width="44" height="36" rx="4" class="dg-box-bad" />
+  <text x="322" y="61" text-anchor="middle" class="dg-bad">8 s</text>
+  <rect x="352" y="38" width="44" height="36" rx="4" class="dg-box-bad" />
+  <text x="374" y="61" text-anchor="middle" class="dg-bad">8 s</text>
+  <rect x="404" y="38" width="44" height="36" rx="4" class="dg-box-bad" />
+  <text x="426" y="61" text-anchor="middle" class="dg-bad">8 s</text>
+  <rect x="456" y="38" width="44" height="36" rx="4" class="dg-box-bad" />
+  <text x="478" y="61" text-anchor="middle" class="dg-bad">8 s</text>
+  <rect x="508" y="38" width="44" height="36" rx="4" class="dg-box-bad" />
+  <text x="530" y="61" text-anchor="middle" class="dg-bad">8 s</text>
+  <text x="296" y="96" text-anchor="middle" class="dg-muted">each one is used by a sale that waits for a slow payment provider</text>
+  <text x="296" y="118" text-anchor="middle" class="dg-bad">The next request to this instance waits for a connection.</text>
+</svg>
+<figcaption>One instance has a pool of 10 database connections. Here each of them is used by a sale that waits 8 seconds for a slow payment provider. The next request to this instance must wait until a sale ends and gives its connection back.</figcaption>
+</figure>
+
+
+<h2>Traps</h2>
+<ul>
+  <li>If <code>SELECT … FOR UPDATE</code> runs outside a transaction, the lock protects nothing. A JDBC connection starts in auto-commit mode: it "automatically commits changes after executing each statement" (<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.sql/java/sql/Connection.html">Java's documentation</a>). A lock on a row ends with its transaction, so here it ends with the <code>SELECT</code> itself.</li>
+  <li>If a developer disables the "pay" button after the first click and calls the bug fixed, a double payment is still possible. A second tab, a retry or a script still sends two requests. So the check that stops a second payment must live in a place that every request passes.</li>
+  <li>If a transaction also holds slow work that needs no lock, such as sending a mail, the lock and the connection wait for that work too. A transaction is best kept as short as its rules allow.</li>
+</ul>
+
+<dl class="terms">
+  <dt>Transaction</dt>
+  <dd>A group of statements that the database keeps all together, or not at all. With JDBC: statements on one connection with auto-commit off, all saved by <code>commit()</code>, or none by <code>rollback()</code>.</dd>
+  <dt>Pessimistic lock (<code>SELECT … FOR UPDATE</code>)</dt>
+  <dd>Lock the row when you read it, so nobody else can change or lock it until your transaction ends. Others wait.
+    <span class="avoid">Also called: row lock.</span></dd>
+  <dt>Database constraint</dt>
+  <dd>A rule the database enforces on every write, such as <code>UNIQUE (order_id)</code> on a table of invoices, whatever code runs.</dd>
+</dl>
+
+
+
+<details>
+  <summary>FAQ (4 questions)</summary>
+  <p><strong>Why does the second click wait? Would it not be better to fail at once?</strong> Waiting is what <code>FOR UPDATE</code> does by default. Postgres can also fail at once: with <code>NOWAIT</code>, "the statement reports an error, rather than waiting, if a selected row cannot be locked immediately" (<a href="https://www.postgresql.org/docs/18/sql-select.html">PostgreSQL, SELECT</a>).</p>
+  <p>With <code>NOWAIT</code>, the second click would get an error while the first click is still paying. With the wait, the second click gets a clear response: the seat is sold.</p>
+  <p><strong>What if the payment succeeds, and the commit fails?</strong> Then the money is taken, and the visitor has no ticket. At this level, no step asks for a way to give the money back.</p>
+  <p>Later levels come back to that case. Level 9 moves the payment into a service of its own, and asks that nobody is charged twice. Level 10 asks what the app does when the payment provider took the money anyway.</p>
+  <p><strong>Can two sales block each other for ever?</strong> Probably not these: each sale asks for a lock on one seat's row only. In general it can happen. If two transactions each lock two rows, in the opposite order, each one waits for the other. That is a deadlock. "PostgreSQL automatically detects deadlock situations and resolves them by aborting one of the transactions involved" (<a href="https://www.postgresql.org/docs/18/explicit-locking.html#LOCKING-DEADLOCKS">Deadlocks</a>).</p>
+  <p><strong>Do the later levels come back to the sale?</strong> Yes. Level 9 moves the payment into a service of its own. Level 10 then asks for a sale that holds no connection and no transaction while it waits for the payment provider. So the price of this part, a lock and a connection that wait for the payment, is paid only up to then.</p>
+</details>
+
+<div class="callout">
+  <span class="label">Exam</span>
+  <p>The exam's criterion <strong>Data Persistence &amp; Repository Pattern</strong> asks about what this part teaches. Its Sufficient level asks for the Repository pattern, which comes at level 4.</p>
+  <p>Its Good level asks for transactions that keep the data right: "Handles complex transactions and Unit of Work patterns within the repository/service layer to ensure data consistency." A Unit of Work keeps a list of what one business transaction changes, and writes those changes out together (<a href="https://martinfowler.com/eaaCatalog/unitOfWork.html">Martin Fowler</a>). It is a topic of level 4.</p>
+  <p>So at the exam's interview, be ready to answer three questions about a sale. Which steps are inside the transaction, and why? What does the lock on the row prevent? And what can a rollback not undo?</p>
+</div>
+
+<h2>Check yourself</h2>
+<div id="quiz"></div>
+<p>Primary source: <a href="https://www.postgresql.org/docs/18/explicit-locking.html#LOCKING-ROWS">PostgreSQL 18, Explicit Locking</a> (read in December 2026). Read "Row-Level Locks", its paragraph on <code>FOR UPDATE</code>: who waits for whom.</p>
+
+<hr>
+<footer class="lesson-footer">
+  <p>Previous: <a href="02-a-race-for-one-seat.html">A race for one seat, and the update that checks and takes in one step</a>. Next: <a href="04-scaling-up.html">Scaling up, scaling out, and what a second instance breaks</a>. <a href="index.html">All parts of level 1</a>.</p>
+</footer>
+</main>
+<script src="../assets/quiz.js"></script>
+<script>
+renderQuiz('quiz', [
+  {
+    q: 'A buyer clicks "pay" twice, and the sale reads the seat with SELECT … FOR UPDATE. What does the second click do?',
+    options: [
+      'It pays again, and gets a refund later',
+      'It waits, and then is refused as sold',
+      'It fails at once with a lock error',
+    ],
+    correct: 1,
+    explain: 'The second SELECT … FOR UPDATE waits until the first transaction ends. By then the seat is sold, so the check fails and the app responds with status 409. No second payment is taken. Waiting is what FOR UPDATE does by default, so nothing fails at once.',
+  },
+  {
+    q: 'The payment succeeds, and then the INSERT of the order fails. What does the rollback undo?',
+    options: [
+      'The seat marked sold, and the payment too',
+      'Nothing: the commit already made it all final',
+      'Only the SQL writes: the money stays taken',
+    ],
+    correct: 2,
+    explain: 'A rollback undoes SQL, and nothing else. The payment happened at the payment provider, in another system. The visitor has paid and has no ticket. And nothing was final yet: the INSERT failed before the commit could run.',
+  },
+  {
+    q: 'A sale already has a guard before the payment. What does a constraint that keeps "a seat is sold at most once" still add?',
+    options: [
+      'It stops code that forgets the guard',
+      'It stops a second payment in time',
+      'It takes the place of the guard',
+    ],
+    correct: 0,
+    explain: 'A guard protects one path through the code, as it is written today. The constraint is checked on every insert, whichever code sends it. It does not replace the guard, and it does not stop a payment: alone, it refuses the second sale only after the second payment was taken.',
+  },
+  {
+    q: 'A sale marks the seat as sold, and adds an order. The app runs both writes in one transaction. What does the transaction give?',
+    options: [
+      'A second click can no longer pay',
+      'Both writes are kept, or neither is',
+      'The payment is undone on a failure',
+    ],
+    correct: 1,
+    explain: 'A transaction bundles its writes into one all-or-nothing step: a commit makes them final together, and a rollback undoes them together. It does not stop a double click, because each click runs a transaction of its own. And it cannot undo a payment, which happened in another company\'s system.',
+  },
+  {
+    q: 'A sale first marks the seat as sold, with a conditional update, and then asks the payment provider. The payment fails. What happens to the seat?',
+    options: [
+      'The rollback sets it back to held',
+      'It stays sold, and nobody owns it',
+      'It becomes free for the next visitor',
+    ],
+    correct: 0,
+    explain: 'The update and the payment run in one transaction. If the payment fails, the rollback undoes the update, so the seat is held again, by the same visitor. It does not stay sold, and it does not become free: a rollback puts back exactly what was there before.',
+  },
+  {
+    q: 'A sale has a constraint that keeps "a seat is sold at most once", and no guard before the payment. A buyer clicks "pay" twice. What happens, most likely?',
+    options: [
+      'One payment: the constraint stops the second click',
+      'Two payments, and the seat is sold twice',
+      'Two payments, and the second write is refused',
+    ],
+    correct: 2,
+    explain: 'The constraint is checked only at the write that would break it, and in the sale the writes come after the payment. So both clicks pay, and only then is the write of the second sale refused. The seat is never sold twice, but the buyer has paid twice. That is why the constraint is a safety net, and no replacement for a guard before the payment.',
+  },
+  {
+    q: 'A payment provider takes 8 seconds for each payment. On an instance with a pool of 10 connections, ten sales run at the same moment. What happens to a request for the seat map on that instance?',
+    options: [
+      'It gets its response: reads need no connection',
+      'It waits until a sale frees a connection',
+      'It fails at once with a status 409',
+    ],
+    correct: 1,
+    explain: 'Each sale keeps its connection for as long as the payment takes. With all 10 connections in use, every other request to that instance waits for one. A request that only reads needs a connection too. Status 409 is the response to a conflict about a seat, and has nothing to do with the pool.',
+  },
+  {
+    q: 'A developer adds FOR UPDATE to a SELECT, and runs it on a connection in auto-commit mode. What does the lock protect?',
+    options: [
+      'Nothing: the lock ends with the SELECT',
+      'The row, until the connection is closed',
+      'The row, until the next UPDATE runs',
+    ],
+    correct: 0,
+    explain: 'A lock on a row ends with its transaction. In auto-commit mode, each statement is a transaction by itself, so the lock ends when the SELECT is done. The lock lasts until the later writes only if the SELECT and those writes run in one transaction.',
+  },
+  {
+    q: 'A team disables the "pay" button in the browser after the first click. Which double payment does that stop?',
+    options: [
+      'One from a retry or a second tab',
+      'Every one: no request can come twice now',
+      'One from a second click on that button',
+    ],
+    correct: 2,
+    explain: 'The disabled button stops one way to send the request twice. A second tab, a retry or a script still sends two requests. So the check that stops a second payment must live in a place that every request passes.',
+  },
+  {
+    q: 'A transaction locks a row, and then also sends a mail, which takes 3 seconds. What does the mail cost there?',
+    options: [
+      'The mail is undone when the transaction rolls back',
+      'The lock and the connection wait for the mail',
+      'The mail is sent twice when the commit fails',
+    ],
+    correct: 1,
+    explain: 'Everything inside a transaction keeps its lock and its connection busy until the transaction ends. So slow work that needs no lock is best kept outside it. A rollback cannot undo a mail: it undoes SQL, and nothing else. And a commit that fails sends nothing a second time.',
+  },
+  {
+    q: 'The column status of a table may only hold the values free, held or sold. Which rule in the table says that?',
+    options: [
+      'A unique constraint on that column',
+      'A row lock on that column',
+      'A check constraint on that column',
+    ],
+    correct: 2,
+    explain: 'A check constraint says that a value must pass a test, here: it is one of three words. A unique constraint says that a value may stand in one row only, so only one seat in the whole table could be free. A lock is no rule of the table: it lasts for one transaction.',
+  },
+  {
+    q: 'In the app\'s code for a payment, what does connection.setAutoCommit(false) do?',
+    options: [
+      'It ends the transaction, and saves the writes',
+      'It starts a transaction: writes are not final',
+      'It locks the rows that the app reads',
+    ],
+    correct: 1,
+    explain: 'With auto-commit off, the statements on this connection form one transaction: no write is final until commit() makes them all final together, or rollback() undoes them all. Ending the transaction is the work of commit() and rollback(). And switching auto-commit off locks nothing: a read locks a row only if it asks for that.',
+  },
+  {
+    q: 'Today, the sale checks the seat, then calls the payment provider, then writes. Why can one atomic conditional update not take the place of that check and those writes?',
+    options: [
+      'An HTTP call sits between check and writes',
+      'An update can change only a single row',
+      'A transaction cannot contain a conditional update statement',
+    ],
+    correct: 0,
+    explain: 'An atomic conditional update is one SQL statement, and one statement cannot hold an HTTP call. In this order of the four things, the call to the payment provider sits between the check and the writes. Way 2 changes the order for that reason. An update can change many rows, and a transaction can hold any statement.',
+  },
+  {
+    q: 'With way 2, both clicks of a double click send the conditional update that marks the seat as sold. What does the update of the second click do?',
+    options: [
+      'It fails at once, with an error',
+      'It marks the seat sold once more',
+      'It waits, and then changes 0 rows',
+    ],
+    correct: 2,
+    explain: 'The update of the first click locks the seat\'s row until its transaction commits, so the second update waits. Then Postgres checks its WHERE again, on the row as it is by then. The row says sold, so the second update changes 0 rows, and the second click is refused before it pays.',
+  },
+]);
+</script>
+</body>
+</html>

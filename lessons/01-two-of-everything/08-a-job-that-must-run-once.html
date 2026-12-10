@@ -1,0 +1,383 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>A job that must run once, with a timer in every instance: Two of Everything, level 1</title>
+<link rel="stylesheet" href="../assets/style.css">
+<link rel="stylesheet" href="../assets/diagrams.css">
+</head>
+<body>
+<main>
+<header class="lesson-header">
+  <p class="kicker">Level 1, Two of Everything &middot; part 8 of 9 &middot; about 29 minutes</p>
+  <h1>A job that must run once, with a timer in every instance</h1>
+</header>
+<p class="steps" data-steps="6">You need this for: step 6 of level 1.</p>
+
+
+<h2>The problem: three instances, three mails</h2>
+<p>Ticket Drop mails the organiser of the concerts how many tickets are sold. That mail is called the digest. The app sends it on a timer: every 10 seconds here, so that nobody has to wait a day to see it work.</p>
+<p>The timer is one annotation in the app's code. <code>@Scheduled</code> tells Spring to run a method again and again:</p>
+<pre><code><mark>@Scheduled(fixedDelayString = "${ticketdrop.digest-every-ms}")</mark>
+public void sendDigest() {
+    <span class="cm">// ... count the orders, mail the organiser</span>
+}</code></pre>
+<ul>
+  <li><code>fixedDelayString</code>: the pause between the end of one run and the start of the next, in milliseconds. Its value is text, so it can name a setting inside <code>${…}</code>. Here it names the app's setting <code>ticketdrop.digest-every-ms</code>, which is 10,000 by default.</li>
+</ul>
+<p>Now say the app runs as three instances. An instance is one running app (<a href="04-scaling-up.html">Part 4</a>). Each instance has this timer, and no instance knows about the others. So three instances send three digests in every interval of 10 seconds.</p>
+<figure class="diagram">
+<svg viewBox="0 0 640 214" role="img" aria-labelledby="d16-title">
+  <title id="d16-title">Three instances over 20 seconds. Instance 1 sends the digest at 0, 10 and 20 seconds. Instance 2 sends at 3 and 13 seconds. Instance 3 sends at 7 and 17 seconds. That is three digests in every 10 seconds.</title>
+  <text x="14" y="49" class="dg-label">Instance 1</text>
+  <text x="14" y="94" class="dg-label">Instance 2</text>
+  <text x="14" y="139" class="dg-label">Instance 3</text>
+  <rect x="92" y="32" width="56" height="26" rx="4" class="dg-box-bad" />
+  <text x="120" y="49" text-anchor="middle" class="dg-bad">sent</text>
+  <rect x="332" y="32" width="56" height="26" rx="4" class="dg-box-bad" />
+  <text x="360" y="49" text-anchor="middle" class="dg-bad">sent</text>
+  <rect x="572" y="32" width="56" height="26" rx="4" class="dg-box-bad" />
+  <text x="600" y="49" text-anchor="middle" class="dg-bad">sent</text>
+  <rect x="164" y="77" width="56" height="26" rx="4" class="dg-box-bad" />
+  <text x="192" y="94" text-anchor="middle" class="dg-bad">sent</text>
+  <rect x="404" y="77" width="56" height="26" rx="4" class="dg-box-bad" />
+  <text x="432" y="94" text-anchor="middle" class="dg-bad">sent</text>
+  <rect x="260" y="122" width="56" height="26" rx="4" class="dg-box-bad" />
+  <text x="288" y="139" text-anchor="middle" class="dg-bad">sent</text>
+  <rect x="500" y="122" width="56" height="26" rx="4" class="dg-box-bad" />
+  <text x="528" y="139" text-anchor="middle" class="dg-bad">sent</text>
+  <line x1="120" y1="168" x2="600" y2="168" class="dg-line" />
+  <text x="120" y="186" text-anchor="middle" class="dg-muted">0 s</text>
+  <text x="360" y="186" text-anchor="middle" class="dg-muted">10 s</text>
+  <text x="600" y="186" text-anchor="middle" class="dg-muted">20 s</text>
+  <text x="360" y="206" text-anchor="middle" class="dg-bad">three digests in every 10 seconds</text>
+</svg>
+<figcaption>Each instance starts its timer when the instance itself starts. Three instances were started a few seconds apart, so their timers fire a few seconds apart. Each instance sends the digest every 10 seconds. The organiser gets three digests in every 10 seconds.</figcaption>
+</figure>
+
+<h2>First ask: does a second run do harm?</h2>
+<p>Not every job on a timer needs a fix. Ticket Drop has a second job on a timer. A visitor's first click on a seat reserves it for 5 minutes. Every 10 seconds, a job sets the seats whose 5 minutes are over back to free. Three instances run that job three times as often. Nothing goes wrong: a run that comes right after another finds nothing left to change.</p>
+<p>A job that gives the same result however often it runs is called <strong>idempotent</strong>. An idempotent job may run in every instance. The digest is not idempotent: a mail that was sent cannot be taken back.</p>
+
+<h2>Five ways to run it once</h2>
+<p>The ways fall into two groups. In the first group, only one timer exists. In the second group, every instance keeps its timer, and something that all instances share decides which one may do the work.</p>
+<ol>
+  <li><p><strong>One instance only.</strong> A setting switches the job on in one instance, and off in the others.</p>
+  <p>It is the simplest way. But while that one instance is down, no digest goes out, and nothing says so. And the instances are no longer equal: whoever starts and stops instances must know which one has the job.</p></li>
+  <li><p><strong>A scheduler outside the app.</strong> The app has no timer. It gets an endpoint, for example <code>POST /jobs/digest</code>. A scheduler outside the app calls that endpoint when the time has come, and one instance does the work. Such a scheduler is cron on a Linux machine, a CronJob in Kubernetes, or a scheduler of a cloud provider.</p>
+  <p>Such a scheduler is one more thing to run and to watch. The endpoint must be protected, for example with a secret in a header, or anybody can make the app send mail. And cron cannot start a job more often than once a minute.</p></li>
+  <li><strong>A distributed lock, written by hand.</strong> Before an instance does the work, it asks the database for a lock.</li>
+  <li><strong>ShedLock.</strong> The same lock, kept by a library.</li>
+  <li><strong>A record of the run.</strong> Each instance tries to claim the interval with a row in a table, and one of them wins.</li>
+</ol>
+<p>The sections below take the last three in turn.</p>
+
+<h2>Way 3: a distributed lock</h2>
+<p>A <strong>distributed lock</strong> is a lock that separate programs share: here, the three instances. It must live in a place that all of them can reach. In Ticket Drop, Postgres is such a place: every instance already uses it.</p>
+<p>Every instance keeps its timer. When the timer fires, the instance first asks for the lock. Only the instance that gets the lock does the work. The others skip this turn.</p>
+<p>Postgres has a lock that fits: the <strong>advisory lock</strong>. It is a lock on a number that the app chooses, not on a row. Postgres does not know what the number stands for: "it is up to the application to use them correctly" (<a href="https://www.postgresql.org/docs/18/explicit-locking.html#ADVISORY-LOCKS">PostgreSQL, Advisory Locks</a>). The instances agree that one number, say 77, stands for "I am sending the digest".</p>
+<p>One SQL function asks for such a lock:</p>
+<pre><code>SELECT pg_try_advisory_xact_lock(77)</code></pre>
+<ul>
+  <li><code>try</code>: it does not wait. It answers true when the lock is free, and false at once when somebody else has it.</li>
+  <li><code>xact</code>: short for transaction. The lock ends by itself when the transaction ends. So the code that asks for this lock must run inside a transaction (<a href="03-one-sale.html">Part 3</a>). The other kind of advisory lock, without <code>xact</code>, is not tied to a transaction. It is held until the code frees it, or until the connection closes (<a href="https://www.postgresql.org/docs/18/explicit-locking.html#ADVISORY-LOCKS">PostgreSQL, Advisory Locks</a>).</li>
+  <li><code>77</code>: the app's number for the digest. Any number would do, as long as every instance uses the same one.</li>
+</ul>
+<p>What happens to the lock when its holder dies? An instance that crashes loses its connection to the database. A transaction cannot go on without its connection, and Postgres frees this kind of lock at the end of the transaction (the same page on advisory locks).</p>
+<p>So a dead instance most probably cannot keep the lock. Only "probably", because Postgres must first notice that the connection is gone.</p>
+
+<h2>Why the lock alone does not give one digest per interval</h2>
+<p>The three instances were started at different moments, so their timers fire at different moments. Say the timer of instance 1 fires at second 0. Instance 1 gets the lock and sends the digest. That takes only a moment, and then its transaction ends. The lock is free again.</p>
+<p>At second 3, the timer of instance 2 fires. The lock is free, so instance 2 sends a digest too. The lock only stops two instances that work at the same moment.</p>
+<p>So the instances must also remember when the last digest was sent. Two things can do that:</p>
+<ul>
+  <li><strong>The time of the last run</strong>, in a table. Before it sends, an instance looks there. If a digest went out less than one interval ago, it skips.</li>
+  <li><p><strong>A minimum time for the lock.</strong> The lock is kept for one whole interval, also when the work took only a moment. ShedLock works this way (way 4).</p>
+  <p>The advisory lock of this section has no such minimum time: it ends with its transaction. Keeping it for 10 seconds would keep that transaction open for the whole interval, and with it one of the instance's database connections (<a href="03-one-sale.html">Part 3</a>).</p></li>
+</ul>
+<div class="table-scroll">
+<table>
+  <tr><th>The instances use</th><th>Two timers fire at the same moment</th><th>Two timers fire 3 seconds apart</th></tr>
+  <tr><td>The lock</td><td>One instance sends, the other skips</td><td>Both send: the lock was free again</td></tr>
+  <tr><td>The time of the last run</td><td>Both send: both looked in the table before either wrote (check-then-act, <a href="02-a-race-for-one-seat.html">Part 2</a>)</td><td>The second instance skips</td></tr>
+  <tr><td>Both</td><td>One instance sends, the other skips</td><td>The second instance skips</td></tr>
+</table>
+</div>
+<p>So a lock by hand needs both: the lock, and the time of the last run. How the two go together is yours to design. Three questions help:</p>
+<ul>
+  <li><strong>What runs inside the transaction that holds the lock?</strong> The lock ends with its transaction.</li>
+  <li><strong>Which clock gives the two times that are compared?</strong> The code compares the time of the last run with the time of this moment. Way 5 shows what can go wrong with clocks.</li>
+  <li><strong>What comes first: the mail, or the note that it was sent?</strong> The section "Twice, or never" below is about that order.</li>
+</ul>
+
+<h2>Way 4: ShedLock, the lock as a library</h2>
+<p>ShedLock is a Java library that keeps a distributed lock for a job on a timer. The job's method gets one more annotation, <code>@SchedulerLock</code>, with a name for the job's lock. In a table of its own, ShedLock keeps one row for each job. The row holds the time until which the job is locked.</p>
+<p>Two of its settings matter:</p>
+<ul>
+  <li><code>lockAtLeastFor</code>: the lock is kept at least this long, also when the job took only a moment. With one interval as its value, the job cannot run twice within one interval. This is the minimum time for the lock from the section above.</li>
+  <li><code>lockAtMostFor</code>: the lock is freed after this time at the latest, also when its holder died and never freed it.</li>
+</ul>
+<p>ShedLock is modest about itself: "ShedLock is not and will never be full-fledged scheduler, it's just a lock" (<a href="https://github.com/lukas-krecan/ShedLock">its README</a>). And it "assumes that clocks on the nodes are synchronized". A node here is an instance. Its README shows how to make it use the database's clock instead.</p>
+<p>With ShedLock, there is no lock code to write, and so none to get wrong. ShedLock costs one more library, one more table, and settings that must fit the interval.</p>
+
+<h2>Way 5: a record of the run</h2>
+<p>The fifth way needs no lock. Instead, each interval gets a number. An instance computes that number from the time in seconds since 1970: it divides that time by the length of one interval, and rounds down. With an interval of 10 seconds, every moment from 10:00:20 to 10:00:29 gets the same number. A table has one row for each interval, with that number as its primary key.</p>
+<p>When its timer fires, an instance tries to insert the row for the current interval. The first instance succeeds. For every other instance, the primary key refuses the row. Only the instance whose insert succeeded sends the digest. So the key does the work of the lock.</p>
+<p>Way 3 also keeps a row for each run. But there, an instance reads the row and compares two times, so it needs the lock as well. Here the insert itself decides: the primary key refuses a second row for the same interval.</p>
+<p>One SQL statement can do such an insert. The statement below shows it for another case, with made-up names. A web shop must mail the invoice of an order only once, so it first claims the order in a table <code>invoice_mails</code>:</p>
+<pre><code>INSERT INTO invoice_mails (order_id) VALUES (?)
+  <mark>ON CONFLICT DO NOTHING</mark></code></pre>
+<p><code>ON CONFLICT DO NOTHING</code> means: if the row is there already, insert nothing, and raise no error. The number of inserted rows then says who won: 1 or 0.</p>
+
+<p>This way has its price in three places:</p>
+<ul>
+  <li><p><strong>The clocks must agree.</strong> If each instance computes the number from its own clock, two instances can claim two different intervals at the same moment.</p>
+  <p>Say the timers of instance 1 and instance 2 both fire at 10:00:28, and the clock of instance 1 runs 2 seconds ahead. Instance 1 reads 10:00:30, and claims the interval that starts at 10:00:30. Instance 2 reads 10:00:28, and claims the interval that starts at 10:00:20. The two rows have different numbers, so both inserts succeed, and two digests go out at the same moment.</p>
+  <p>The way around it is to take the time from the database, which all instances share.</p></li>
+  <li><strong>Once per interval is not one interval apart.</strong> A digest at the end of one interval and a digest at the start of the next can be seconds apart. With an interval of 10 seconds, a digest at 10:00:29 and the next one at 10:00:31 lie in two intervals, and only 2 seconds apart.</li>
+  <li><strong>The row is written before the mail.</strong> If the mail then fails, the interval is claimed, and no digest went out. The next section is about that.</li>
+</ul>
+
+<h2>Twice, or never: at-least-once and at-most-once</h2>
+<p>The digest changes two systems. The mail server gets a mail, and the database gets a note that the mail was sent. No transaction covers both. So an instance can die between the two. Which mistake follows depends on their order:</p>
+<div class="table-scroll">
+<table>
+  <tr><th>The order</th><th>If the instance dies in between</th><th>The promise</th></tr>
+  <tr><td>Send the mail, then write the note</td><td>No note was written, so the digest is sent again</td><td>At least once: never lost, sometimes twice</td></tr>
+  <tr><td>Write the note, then send the mail</td><td>The note says "sent", and no mail went out</td><td>At most once: never twice, sometimes lost</td></tr>
+</table>
+</div>
+<p>These two promises are called <strong>at-least-once</strong> and <strong>at-most-once</strong>. "Exactly once" is not on offer here. A design can only choose which of the two mistakes it prefers. Which one is the smaller harm for a digest: a second mail, or a missing one? That is yours to weigh, and to write down (<a href="09-an-adr.html">Part 9</a>).</p>
+<p>With a lock and the time of the last run (way 3), the code can take either order.</p>
+<p>Way 5 claims the interval first. If that claim is final before the mail is sent, the promise is at most once. If the code deletes the row when the mail fails, an instance whose timer fires later in that interval can claim it again, and send. But if the instance dies between the claim and the mail, nobody deletes the row, and that interval gets no digest.</p>
+
+
+<h2>The five ways side by side</h2>
+<div class="table-scroll">
+<table>
+  <tr><th>Way</th><th>What it gives</th><th>What it costs</th></tr>
+  <tr><td>1. One instance only</td><td>The simplest: one setting</td><td>No digest while that instance is down. The instances are no longer equal</td></tr>
+  <tr><td>2. A scheduler outside the app</td><td>One timer by design, with its schedule in one place</td><td>One more thing to run, and an endpoint to protect</td></tr>
+  <tr><td>3. A lock by hand, with the time of the last run</td><td>Nothing new to run: the database does it</td><td>A few lines of code that are easy to get wrong</td></tr>
+  <tr><td>4. ShedLock</td><td>The same lock, written and tested by others</td><td>One more library, and one more table</td></tr>
+  <tr><td>5. A record of the run</td><td>No lock: one insert decides</td><td>The time must come from the database. At most once: an instance that dies after its claim leaves that interval without a digest</td></tr>
+</table>
+</div>
+
+
+<h2>Traps</h2>
+<ul>
+  <li>If the lock is freed right after the work and nothing remembers the last run, every instance still sends in every interval. The digests only stop coming at the same moment.</li>
+  <li>If an instance asks for the transaction-level lock with no transaction around it, the lock is gone at once. Each statement is then a transaction by itself, and the lock ends with the statement that asked for it.</li>
+  <li>If a developer uses the advisory lock without <code>xact</code> and forgets to free it, the lock does not end with the transaction. It stays as long as the instance's connection pool, its set of open database connections (<a href="03-one-sale.html">Part 3</a>), keeps that connection open.</li>
+  <li>If every job on a timer gets a lock without a second thought, some of that work is for nothing. An idempotent job needs no lock: for example, the job that sets seats back to free when their 5 minutes are over.</li>
+</ul>
+
+<dl class="terms">
+  <dt>Idempotent job</dt>
+  <dd>A job that gives the same result however often it runs, like the job that sets seats back to free when their hold has run out. It may run on every instance without a lock.</dd>
+  <dt>Distributed lock</dt>
+  <dd>A lock that separate programs share, kept in a place that all of them reach, such as the database. Only the program that gets it does the work.</dd>
+  <dt>Advisory lock</dt>
+  <dd>A Postgres lock on a number the app chooses, not on a row: for example, 77 for the digest. The transaction-level kind is released at commit, rollback or a dead connection. <code>pg_try_advisory_xact_lock</code> does not wait for the lock.</dd>
+  <dt>At-least-once and at-most-once</dt>
+  <dd>Two promises for work that changes two systems. At least once: the work is never lost, and sometimes done twice. At most once: it is never done twice, and sometimes lost.</dd>
+</dl>
+
+
+
+<details>
+  <summary>FAQ (3 questions)</summary>
+  <p><strong>How does Laravel do this?</strong> Its scheduler has <code>onOneServer()</code>: "The first server to obtain the task will secure an atomic lock on the job to prevent other servers from running the same task at the same time" (<a href="https://laravel.com/docs/12.x/scheduling">Laravel, Task Scheduling</a>). That lock is a key in a cache that all servers share.</p>
+  <p>The key holds the name of the task and the current hour and minute, and it stays for an hour (Laravel 12.x's class <a href="https://github.com/laravel/framework/blob/12.x/src/Illuminate/Console/Scheduling/CacheSchedulingMutex.php"><code>CacheSchedulingMutex</code></a>, read in December 2026). So it works much like way 5: each server tries to claim the minute, and the first one wins.</p>
+  <p><strong>Does a scheduler outside the app call exactly once?</strong> Not always. Google's Cloud Scheduler, for one, "is designed to provide at-least-once delivery", and its documentation adds: "Your targets should be idempotent" (<a href="https://docs.cloud.google.com/scheduler/docs/overview">Cloud Scheduler</a>). So a job that must not run twice still needs a guard of its own.</p>
+  <p><strong>Do the later levels come back to the digest?</strong> Yes. From level 5 on, a service of its own, named <code>notifications</code>, sends the digest. And at level 13, the digest becomes a CronJob in Kubernetes that cannot overlap: a scheduler outside the app, way 2. Until then, the way that you choose here keeps the digest at once per interval.</p>
+</details>
+
+<h2>Check yourself</h2>
+<div id="quiz"></div>
+<p>Primary source: <a href="https://github.com/lukas-krecan/ShedLock">ShedLock's README</a>. Read its start, and what it says on <code>lockAtMostFor</code> and <code>lockAtLeastFor</code>: the same problem, solved by a library.</p>
+
+<hr>
+<footer class="lesson-footer">
+  <p>Previous: <a href="07-a-login-that-survives-a-change-of-instance.html">A login that survives a change of instance, with sticky sessions, a shared session store or a signed cookie</a>. Next: <a href="09-an-adr.html">An ADR, a decision written down with what it cost</a>. <a href="index.html">All parts of level 1</a>.</p>
+</footer>
+</main>
+<script src="../assets/quiz.js"></script>
+<script>
+renderQuiz('quiz', [
+  {
+    q: 'Instance 1 sends the digest, and its transaction ends. Three seconds later, the timer of instance 2 fires. With an advisory lock alone, what happens?',
+    options: [
+      'Instance 2 skips: the lock is taken',
+      'Instance 2 sends: the lock is free',
+      'Instance 2 waits until the lock frees',
+    ],
+    correct: 1,
+    explain: 'The lock ended with the transaction of instance 1. It only stops two instances that work at the same moment. To stop instance 2 here, something must remember when the last digest was sent.',
+  },
+  {
+    q: 'A job sends the mail first, and writes its row after that. The instance dies between the two. What follows?',
+    options: [
+      'Another instance sends the same digest again',
+      'No digest goes out for that interval',
+      'The lock stays taken until a restart',
+    ],
+    correct: 0,
+    explain: 'No row was written, so nothing remembers the mail. The next instance sends again: at least once. A digest is lost in the other order, when the row is written before the mail. And nothing stays taken: an advisory lock that a dead instance held ends with its connection.',
+  },
+  {
+    q: 'Three instances each run the job that sets seats back to free when their 5 minutes are over. Why does that job need no lock?',
+    options: [
+      'Its timer fires only every 10 seconds',
+      'Each instance frees only its own seats',
+      'A second run finds nothing to change',
+    ],
+    correct: 2,
+    explain: 'The job is idempotent: it gives the same result however often it runs. A mail is different: it cannot be taken back, so a second run does harm. How often the timer fires does not matter. And the seats belong to no instance: every instance sets back every seat whose 5 minutes are over.',
+  },
+  {
+    q: 'With a record of the run, each instance computes the number of the interval from its own clock. The clock of one instance runs 2 seconds ahead. What can happen?',
+    options: [
+      'Two instances claim two intervals, and both send',
+      'The primary key refuses both of the rows',
+      'The instance with the slower clock never sends',
+    ],
+    correct: 0,
+    explain: 'Near the end of an interval, the instance with the fast clock already computes the number of the next interval. The other instance computes the number of the current one. The two rows have different numbers, so the primary key refuses neither, and two mails go out at the same moment. The way around it is to take the time from the database, which is one clock for all instances.',
+  },
+  {
+    q: 'A setting switches the job that mails a report on in one instance only. Later, a tool starts and stops instances by itself, as the load goes up and down. What can go wrong?',
+    options: [
+      'It moves the job to the newest instance',
+      'It may stop the one instance that sends',
+      'It cannot start instances that have no job',
+    ],
+    correct: 1,
+    explain: 'With this way, the instances are no longer equal: one of them has the job. Whoever starts and stops instances must know which one. A tool that does not know may stop it, and then no report goes out, and nothing says so. The tool knows nothing about the job, so it moves nothing, and it starts any instance it likes.',
+  },
+  {
+    q: 'A team replaces the timers in its instances by one scheduler outside the app, which calls an endpoint behind the gateway. How often does the job now run in each interval?',
+    options: [
+      'Exactly once: one scheduler makes one call',
+      'Once, or twice if a call repeats',
+      'Once for each instance behind the gateway',
+    ],
+    correct: 1,
+    explain: 'One call reaches one instance, so the job does not run once for each instance. But not every scheduler promises one call. Google\'s Cloud Scheduler, for one, "is designed to provide at-least-once delivery", and adds: "Your targets should be idempotent". So a call can come twice, and a job that must not run twice still needs a guard of its own.',
+  },
+  {
+    q: 'With a record of the run, every instance tries to insert a row for the current interval. What decides which instance sends the mail?',
+    options: [
+      'The primary key: only one insert succeeds',
+      'An advisory lock on the interval\'s number',
+      'The instance whose clock is furthest ahead',
+    ],
+    correct: 0,
+    explain: 'The number of the interval is the primary key of the table. The first insert succeeds, and the key refuses the same row from every other instance. Only the instance whose insert succeeded sends. So the key does the work of a lock, and this way needs no lock at all. Clocks decide nothing here, as long as the time comes from the database.',
+  },
+  {
+    q: 'An instance takes a transaction-level advisory lock, and crashes before its transaction ends. What happens to the lock, most probably?',
+    options: [
+      'It stays, until somebody restarts the whole database',
+      'It ends, together with the dead instance\'s transaction',
+      'It stays, until the next interval has passed',
+    ],
+    correct: 1,
+    explain: 'Postgres frees a transaction-level advisory lock at the end of its transaction. A crashed instance loses its connection, and a transaction cannot go on without its connection. So the lock ends too. The lock knows nothing about intervals, and nobody has to restart the database.',
+  },
+  {
+    q: 'A developer takes the advisory lock that is not tied to a transaction, and forgets to free it. How long does the lock stay?',
+    options: [
+      'Until the transaction commits or rolls back',
+      'Until the timer of the job fires',
+      'As long as its connection stays open',
+    ],
+    correct: 2,
+    explain: 'An advisory lock without xact is held until the code frees it, or until the connection closes. A connection pool keeps its connections open for a long time, so the lock can stay long after the work is done. Only the transaction-level kind ends by itself, with its transaction.',
+  },
+  {
+    q: 'Each instance looks up the time of the last run before it sends, and takes no lock. The timers of two instances fire at the same moment. What happens?',
+    options: [
+      'Both send: both looked before either wrote',
+      'One sends: the table refuses the other',
+      'Neither sends: each waits for the other',
+    ],
+    correct: 0,
+    explain: 'Looking in the table and writing to it afterwards is check-then-act. If two instances look at the same moment, both see no run in this interval, and both send. The time of the last run stops timers that fire apart. A lock stops timers that fire together. That is why a lock by hand needs both.',
+  },
+  {
+    q: 'One design frees its lock as soon as the mail is sent. Another keeps the lock for one whole interval. Which case does only the second design stop?',
+    options: [
+      'Two timers that fire at the same moment',
+      'A timer that fires a few seconds later',
+      'A holder that dies and keeps the lock',
+    ],
+    correct: 1,
+    explain: 'Both designs stop two timers that fire at the same moment: only one instance gets the lock. But a lock that is freed at once is free again a few seconds later, so the next timer sends too. A lock that is kept for the whole interval is still taken then. That is the minimum time for a lock, which ShedLock has as lockAtLeastFor. A dead holder is another matter: for that, a lock needs a maximum time.',
+  },
+  {
+    q: 'A job first writes a note that the mail was sent, and then sends the mail. The instance dies between the two. What follows?',
+    options: [
+      'The mail goes out twice, from two instances',
+      'The note is rolled back with the mail',
+      'No mail goes out, and nothing tries again',
+    ],
+    correct: 2,
+    explain: 'The note says "sent", so no other instance sends, and no mail went out: at most once. The other order, the mail first and the note after it, gives the other mistake: the mail can go out twice. And no transaction covers the mail server and the database together, so nothing rolls the note back.',
+  },
+  {
+    q: 'A job mails a report, and writes a note that it did. An instance can die between the two. What can a design promise about that mail?',
+    options: [
+      'Exactly once, if both run in one transaction',
+      'Nothing at all: any design can lose mails',
+      'One of two: never lost, or never twice',
+    ],
+    correct: 2,
+    explain: 'The work changes two systems, and no transaction covers the mail server and the database together. So "exactly once" is not on offer. But a design can choose which mistake it prefers. With the mail first, the mail is never lost and sometimes sent twice: at least once. With the note first, it is never sent twice and sometimes lost: at most once.',
+  },
+  {
+    q: 'A design promises one mail per interval of 10 seconds, with a row for each interval. Two mails arrive 2 seconds apart. How can that be?',
+    options: [
+      'Two instances claimed the same interval',
+      'They lie in two neighbouring intervals',
+      'A row was written too late',
+    ],
+    correct: 1,
+    explain: 'Once per interval is not one interval apart. A mail at the end of one interval and a mail at the start of the next lie in two different intervals, though they are only seconds apart. Each interval still got one row, and one mail. Two instances cannot claim the same interval: the primary key refuses the second row.',
+  },
+  {
+    q: 'A job asks for a transaction-level advisory lock with no transaction around it, and then sends its mail. What does the lock protect?',
+    options: [
+      'Nothing: it ended with its own statement',
+      'The whole job, until the method returns',
+      'The mail, until the next timer fires',
+    ],
+    correct: 0,
+    explain: 'With no transaction around it, each statement is a transaction by itself. The lock ends with the statement that asked for it, before the mail is sent. So another instance can get the lock a moment later. The lock knows nothing about methods or timers: it knows only its transaction.',
+  },
+  {
+    q: 'A library such as ShedLock keeps the lock of a job. The instance that holds the lock dies, and never frees it. What frees the lock?',
+    options: [
+      'The next instance that asks for it',
+      'A maximum time set for that lock',
+      'A restart of all the other instances',
+    ],
+    correct: 1,
+    explain: 'ShedLock keeps, in its table, the time until which the job is locked. Its setting lockAtMostFor says after which time the lock is freed at the latest, also when its holder died. Another instance cannot take a lock that is still held, and a restart of the others changes nothing in that table.',
+  },
+  {
+    q: 'A team takes a library such as ShedLock, in place of a lock that it writes by hand. What does the team pay for that?',
+    options: [
+      'Lock code that is easy to break',
+      'A second database, only for the locks',
+      'A library, a table, and its settings',
+    ],
+    correct: 2,
+    explain: 'With the library, there is no lock code to write, and so none to get wrong: code that is easy to break is the price of the lock by hand. The library costs one more library in the build, one more table, and settings that must fit the interval. Its table lives in the database that the app already has.',
+  },
+]);
+</script>
+</body>
+</html>

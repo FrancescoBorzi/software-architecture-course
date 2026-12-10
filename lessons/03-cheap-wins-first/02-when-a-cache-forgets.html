@@ -1,0 +1,199 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>When a cache forgets, TTL against invalidation: Cheap Wins First, level 3</title>
+<link rel="stylesheet" href="../assets/style.css">
+<link rel="stylesheet" href="../assets/diagrams.css">
+</head>
+<body>
+<main>
+<header class="lesson-header">
+  <p class="kicker">Level 3, Cheap Wins First &middot; part 2 of 12 &middot; about 13 minutes</p>
+  <h1>When a cache forgets, TTL against invalidation</h1>
+</header>
+<p class="steps" data-steps="2">You need this for: step 2 of level 3.</p>
+
+<h2>The problem: the data changes, the kept result does not</h2>
+<p>An instance keeps the seat map of event 1 in its cache (<a href="01-a-cache-in-the-app.html">Part 1</a>). Then seat 12 is sold. In the cache, seat 12 is still free. As long as that entry stays, every visitor who gets it sees a stale seat map. So at some point the entry has to leave the cache.</p>
+
+<h2>The idea: after some time, or when told</h2>
+<p>A cache can remove an entry in two ways. Removing an entry is also called evicting it.</p>
+<ul>
+  <li><p><strong>After some time: a TTL.</strong> TTL is short for time to live: how long an entry stays in the cache. When that time is over, the cache removes the entry. The next request is then a miss, and the app reads the new data from the database.</p>
+  <p>A TTL is simple: the code that changes a seat does nothing for the cache. But say the TTL is 5 seconds. Then seat 12 can still look free up to 5 seconds after the sale. That is the worst case: a result stays stale for as long as the TTL. If Bob, another buyer, clicks seat 12 in that time, the hold asks Postgres and finds the seat sold. So Bob reads "someone else has this seat".</p></li>
+  <li><p><strong>When told: invalidation.</strong> The code that changes a seat also removes the seat map's entry from the cache. So the next read of that seat map is a miss, and its result is fresh at once. One rare order of events is the exception: see the FAQ.</p>
+  <p>If each instance has a cache of its own, only the instance that made the change removes its entry. <a href="03-where-the-cache-lives.html">Part 3</a> shows what that means for the other instances.</p>
+  <p>But every place in the code that changes a seat must remove the entry. Ticket Drop has three such places: the hold, the payment, and the job that frees a seat when its hold has run out.</p>
+  <p>Say the payment sells seat 12 and does not remove the entry. Then the cache keeps the seat map from before the sale: that is the worst case of invalidation.</p>
+  <p>If the cache has no TTL either, that old seat map stays until another change removes it. If the cache lives in the instance's own memory (<a href="03-where-the-cache-lives.html">Part 3</a>), a restart of the instance empties that cache, and the old seat map goes with it. Nothing fails, so nobody notices.</p></li>
+</ul>
+<figure class="diagram">
+<svg viewBox="0 0 640 176" role="img" aria-labelledby="c2-title">
+  <title id="c2-title">The cache stores the seat map, and a moment later seat 12 is sold. With only a TTL of 5 seconds, the entry stays until 5 seconds after it was stored, and until then seat 12 still looks free. With invalidation, the code of the sale removes the entry, and the next read is a miss that fetches the new map.</title>
+  <text x="170" y="14" text-anchor="middle" class="dg-muted">the cache stores the map</text>
+  <text x="256" y="14" class="dg-bad">seat 12 is sold</text>
+  <line x1="170" y1="20" x2="170" y2="166" class="dg-lifeline" />
+  <line x1="250" y1="20" x2="250" y2="166" class="dg-lifeline" />
+
+  <text x="10" y="54" class="dg-label">A TTL of 5 s</text>
+  <rect x="170" y="32" width="80" height="36" rx="2" class="dg-soft" />
+  <text x="210" y="55" text-anchor="middle" class="dg-text">fresh</text>
+  <rect x="250" y="32" width="360" height="36" rx="2" class="dg-box-bad" />
+  <text x="430" y="55" text-anchor="middle" class="dg-bad">stale: seat 12 still looks free</text>
+  <text x="610" y="84" text-anchor="end" class="dg-muted">5 s after storing: the cache removes the entry</text>
+
+  <text x="10" y="132" class="dg-label">Invalidation</text>
+  <rect x="170" y="110" width="80" height="36" rx="2" class="dg-soft" />
+  <text x="210" y="133" text-anchor="middle" class="dg-text">fresh</text>
+  <text x="262" y="126" class="dg-good">the code of the sale removes the entry</text>
+  <text x="262" y="144" class="dg-muted">the next read is a miss, and fetches the new map</text>
+</svg>
+<figcaption>The cache stores the seat map, and a moment later seat 12 is sold. With only a TTL of 5 seconds, the cache keeps the old map until 5 seconds after it stored it. Until then, seat 12 still looks free. With invalidation, the code of the sale removes the entry, and the next read fetches the new map.</figcaption>
+</figure>
+
+<h2>The choice: a TTL, invalidation, or both</h2>
+<p>With invalidation, seat 12 shows as sold at once, not up to 5 seconds later. So invalidation takes away the worst case of a TTL. And with a TTL, an entry that the code forgot to remove stays stale for at most those 5 seconds. So a TTL limits the worst case of invalidation. A cache can have both: invalidation, and a TTL as the safety net.</p>
+<div class="table-scroll">
+<table>
+  <tr><th></th><th>The worst case</th><th>What the code must do</th></tr>
+  <tr><td>Only a TTL</td><td>After every change, the result can be stale for as long as the TTL</td><td>Nothing: the TTL is one setting</td></tr>
+  <tr><td>Only invalidation</td><td>If one place forgets, the result is stale until another change removes the entry, or until the cache is emptied, for example by a restart</td><td>Every place that changes the data removes the entry</td></tr>
+  <tr><td>Both</td><td>If one place forgets, the result is stale for as long as the TTL. If no place forgets, it is fresh at once</td><td>Every place that changes the data removes the entry, and the TTL is set</td></tr>
+</table>
+</div>
+<p>Which of the three fits is decided per result. It depends on what a stale result costs (<a href="10-how-stale-each-response-may-be.html">Part 10</a>), and on how many places in the code change the data.</p>
+
+<h2>How code removes an entry</h2>
+<p>Take a web shop, as another example. It keeps each product page in a cache, under the product's id as the key. In Spring, an app can have several caches, each with a name. Here the cache is named <code>products</code>. When a price changes, the code of that change also removes the product's entry, with one line:</p>
+<pre><code>cacheManager.getCache("products").<mark>evict(productId)</mark>;</code></pre>
+<ul>
+  <li><code>cacheManager</code>: Spring's cache manager, an object of the type <code>CacheManager</code>. Spring passes it to any class that takes a <code>CacheManager</code> as a parameter of its constructor. It finds each cache by its name.</li>
+  <li><code>evict(productId)</code>: removes one entry, the one with that key.</li>
+</ul>
+<p>The other call is <code>clear()</code>, which removes every entry of that cache (<a href="https://docs.spring.io/spring-framework/docs/current/javadoc-api/org/springframework/cache/Cache.html">Spring's javadoc</a>). What each call costs:</p>
+<ul>
+  <li><code>evict(key)</code> removes only what changed. But the code must have the key at hand.</li>
+  <li><code>clear()</code> needs no key. But one changed price then also removes the pages of all other products, and each of them is a miss at its next read.</li>
+</ul>
+<p>Ticket Drop has the same choice. A hold changes the seat map of one event. Its code can remove that one entry, if it has the event's id, which is the key (<a href="01-a-cache-in-the-app.html">Part 1</a>). Or it can clear all seat maps. The event list shows how many seats are free, so a hold changes the event list too.</p>
+
+<p><strong>How long the TTL is.</strong> A longer TTL means fewer queries, but also results that stay stale for longer. So somebody first decides how stale a result may be (<a href="10-how-stale-each-response-may-be.html">Part 10</a>), and the TTL is set to match.</p>
+
+<h2>Traps</h2>
+<ul>
+  <li>If the code removes the entry first and changes the database after, a read in between is a miss. That read then fetches the old seat map from the database and stores it in the cache again. So change the database first, then remove the entry (<a href="https://learn.microsoft.com/en-us/azure/architecture/patterns/cache-aside">Microsoft, Cache-Aside pattern</a>).</li>
+</ul>
+
+<dl class="terms">
+  <dt>TTL (time to live)</dt>
+  <dd>The cache removes an entry a fixed time after storing it. No code has to tell the cache, but a result can be old for up to that time.</dd>
+  <dt>Invalidation</dt>
+  <dd>The cache removes an entry when it is told that the data changed. Fresh at once, but every place in the code that changes the data, such as selling a seat, must tell the cache.</dd>
+</dl>
+
+<details>
+  <summary>FAQ (2 questions)</summary>
+  <p><strong>Can an entry be stale though every write invalidates?</strong> Yes, because nothing prevents this order of events. A read misses and fetches the seat map from Postgres. Before that read stores the map, a sale changes seat 12 and invalidates. Then the read stores the map that it fetched: the old map, from before the sale.</p>
+  <p>If the cache has no TTL, that old map stays until the next change of a seat. Microsoft's page says it in general: cache-aside "doesn't guarantee consistency between the data store and the cache". A TTL limits this case too: the old map then stays for as long as the TTL, at most.</p>
+  <p><strong>Evicting and invalidating: are they the same?</strong> Both words mean that an entry is removed. But tools use the two words in their own ways.</p>
+  <p>Caffeine is a Java cache library (<a href="03-where-the-cache-lives.html">Part 3</a>). <a href="https://github.com/ben-manes/caffeine/wiki/Removal">Its wiki</a> calls a removal by the cache's own rules, such as a time limit or a limit on the number of entries, an eviction. It calls a removal that the code asks for an invalidation. But Spring's annotation <code>@CacheEvict</code> (<a href="04-caching-in-spring.html">Part 4</a>) uses the word evict for that second kind: a removal that the code asks for.</p>
+</details>
+
+<h2>Check yourself</h2>
+<div id="quiz"></div>
+<p>Primary source: <a href="https://learn.microsoft.com/en-us/azure/architecture/best-practices/caching">Microsoft, Caching guidance</a>. Read "Keep the cache consistent on writes" and "Manage data expiration in a cache".</p>
+
+<hr>
+<footer class="lesson-footer">
+  <p>Previous: <a href="01-a-cache-in-the-app.html">A cache in the app, with cache-aside</a>. Next: <a href="03-where-the-cache-lives.html">Where the cache lives, local or shared</a>. <a href="index.html">All parts of level 3</a>.</p>
+</footer>
+</main>
+<script src="../assets/quiz.js"></script>
+<script>
+renderQuiz('quiz', [
+{
+    q: 'A team gives its cache only a TTL, and no invalidation. What does the team gain, and what does it pay?',
+    options: [
+      'Results are fresh at once; writes need cache code',
+      'Results are never stale; the database gets more queries',
+      'Writes need no cache code; results can be stale',
+    ],
+    correct: 2,
+    explain: 'With only a TTL, the code that changes the data does nothing for the cache: the cache removes each entry by itself. The price is that a result can be stale for as long as the TTL, after every change. Results that are fresh at once, paid for with cache code in every write, is the trade of invalidation.',
+  },
+  {
+    q: 'Say Ticket Drop removes the seat map\'s entry in the hold and in the payment, and its cache has no TTL. Then a hold runs out, and the job that frees such seats tells no cache. What do visitors see?',
+    options: [
+      'The seat as free again, within a second',
+      'The seat as held, until another change invalidates',
+      'An error, until the cache is filled again',
+    ],
+    correct: 1,
+    explain: 'Three places change a seat: the hold, the payment, and the job that frees a seat when its hold has run out. Here the job changes the database and tells no cache, and no TTL removes the entry. So the old seat map stays, with the seat as held, until a hold or a payment removes the entry.',
+  },
+  {
+    q: 'A cache has invalidation and a TTL of 5 seconds. One place in the code changes the data and forgets to remove the entry. How long can that entry stay stale?',
+    options: [
+      'For 5 seconds at most: the TTL ends it',
+      'Until the next restart: nothing else will remove it',
+      'Not at all: invalidation keeps every single entry fresh',
+    ],
+    correct: 0,
+    explain: 'Invalidation works only in the places that remember to remove the entry. For the place that forgot, the TTL is the safety net: the cache removes the entry at most 5 seconds after storing it. Without the TTL, the entry would stay until another change removes it, or until the cache is emptied.',
+  },
+  {
+    q: 'A web shop\'s code calls clear() on its cache of product pages each time one price changes. What does that cost, compared with removing only that product\'s entry?',
+    options: [
+      'The changed product page then stays stale for longer',
+      'The code must know the id of every product',
+      'Every other product page is a miss next time',
+    ],
+    correct: 2,
+    explain: 'clear() removes every entry of the cache. So after one changed price, the page of every other product is gone too, and each of them is a miss at its next read. The changed page is not stale for longer: it is removed as well. And clear() needs no key at all. It is evict(key) that needs the key of what changed.',
+  },
+  {
+    q: 'Code that changes a price first removes the cache entry, and then updates the database. A read arrives in between. What can go wrong?',
+    options: [
+      'The read waits until the database has the new price',
+      'The read stores the old price in the cache again',
+      'The read fails, because the entry has just been removed',
+    ],
+    correct: 1,
+    explain: 'The entry is gone, so the read is a miss. It fetches from the database, which still has the old price, and stores that in the cache. So change the database first, and remove the entry after.',
+  },
+  {
+    q: 'In Ticket Drop, a hold changes one seat. Say the code of the hold removes that event\'s seat map from the cache, and nothing else. Which kept result is stale now?',
+    options: [
+      'The event list, which counts each event\'s free seats',
+      'The seat maps of every other event as well',
+      'None: the hold removed all that it had changed',
+    ],
+    correct: 0,
+    explain: 'The event list shows how many seats of each event are free. So a hold changes two kept results: the seat map of its event, and the event list. The seat maps of the other events did not change. Whoever chooses invalidation has to list every result that a change touches.',
+  },
+  {
+    q: 'A web shop caches its list of categories, which changes once a month, and each product\'s count of items in stock, which changes every minute. A developer gives both the same rule: only a TTL of one hour. For which result is that a problem?',
+    options: [
+      'The categories: a month is longer than the TTL',
+      'Both: one hour is too long for any result',
+      'The stock count: it can be an hour old',
+    ],
+    correct: 2,
+    explain: 'The choice is made per result, by what a stale result costs. A list of categories that is an hour old harms nobody. A stock count that is an hour old shows items that were sold long ago. So the stock count needs a shorter TTL, or invalidation, or both. The categories are fine: a TTL shorter than the time between changes only means that the list is fetched more often than needed.',
+  },
+  {
+    q: 'Say the TTL of a seat map goes from 5 seconds to 50 seconds. What does that change?',
+    options: [
+      'Fewer queries, and maps that are just as fresh',
+      'Fewer queries, and maps up to 50 seconds stale',
+      'More queries, and maps up to 50 seconds stale',
+    ],
+    correct: 1,
+    explain: 'With a longer TTL, an entry is fetched from the database less often, so there are fewer queries. But a sold seat can then look free for as long as the new TTL. That is why somebody first decides how stale a result may be, and the TTL is set to match.',
+  },
+]);
+</script>
+</body>
+</html>

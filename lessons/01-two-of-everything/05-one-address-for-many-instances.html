@@ -1,0 +1,334 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>One address for many instances, with a reverse proxy, load balancing and an API gateway: Two of Everything, level 1</title>
+<link rel="stylesheet" href="../assets/style.css">
+<link rel="stylesheet" href="../assets/diagrams.css">
+</head>
+<body>
+<main>
+<header class="lesson-header">
+  <p class="kicker">Level 1, Two of Everything &middot; part 5 of 9 &middot; about 22 minutes</p>
+  <h1>One address for many instances, with a reverse proxy, load balancing and an API gateway</h1>
+</header>
+<p class="steps" data-steps="5">You need this for: step 5 of level 1.</p>
+
+
+<h2>The problem: three instances, three addresses</h2>
+<p>Say three instances of the app run on one machine, on the ports 3000, 3001 and 3002. An instance is one running app (<a href="04-scaling-up.html">Part 4</a>). A visitor's browser knows one address. Which instance should it call? And who makes sure that the three instances get about the same share of the work?</p>
+
+<h2>The idea: one server in front</h2>
+<p>A <strong>reverse proxy</strong> is a server that stands in front of other servers. Every request goes to the proxy. The proxy passes it on to one of the servers behind it, and passes the response back. To the browser, the proxy is the shop.</p>
+<figure class="diagram">
+<svg viewBox="0 0 640 230" role="img" aria-labelledby="d11-title">
+  <title id="d11-title">Browsers call the gateway on port 8080. The gateway passes each request on to one of three instances of the app, on the ports 3000, 3001 and 3002. All three use one Postgres. Each response carries the header X-Served-By with the name of the instance that answered.</title>
+  <defs>
+    <marker id="d11-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" class="dg-arrow" />
+    </marker>
+  </defs>
+  <rect x="10" y="82" width="90" height="40" rx="4" class="dg-box" />
+  <text x="55" y="107" text-anchor="middle" class="dg-text">Browsers</text>
+  <path d="M 100 102 L 136 102" class="dg-line" marker-end="url(#d11-arrow)" />
+  <rect x="138" y="70" width="124" height="64" rx="4" class="dg-core" />
+  <text x="200" y="96" text-anchor="middle" class="dg-label">Gateway :8080</text>
+  <text x="200" y="114" text-anchor="middle" class="dg-muted">takes turns</text>
+  <path d="M 262 88 L 318 44" class="dg-line" marker-end="url(#d11-arrow)" />
+  <path d="M 262 102 L 318 102" class="dg-line" marker-end="url(#d11-arrow)" />
+  <path d="M 262 116 L 318 160" class="dg-line" marker-end="url(#d11-arrow)" />
+  <rect x="320" y="20" width="130" height="40" rx="4" class="dg-box" />
+  <text x="385" y="45" text-anchor="middle" class="dg-text">instance-1 :3000</text>
+  <rect x="320" y="82" width="130" height="40" rx="4" class="dg-box" />
+  <text x="385" y="107" text-anchor="middle" class="dg-text">instance-2 :3001</text>
+  <rect x="320" y="144" width="130" height="40" rx="4" class="dg-box" />
+  <text x="385" y="169" text-anchor="middle" class="dg-text">instance-3 :3002</text>
+  <path d="M 450 44 L 518 90" class="dg-line" marker-end="url(#d11-arrow)" />
+  <path d="M 450 102 L 518 102" class="dg-line" marker-end="url(#d11-arrow)" />
+  <path d="M 450 160 L 518 114" class="dg-line" marker-end="url(#d11-arrow)" />
+  <rect x="520" y="72" width="104" height="60" rx="10" class="dg-box" />
+  <text x="572" y="107" text-anchor="middle" class="dg-text">Postgres</text>
+  <text x="320" y="214" text-anchor="middle" class="dg-mono">a response says who answered: X-Served-By: instance-2</text>
+</svg>
+<figcaption>Browsers call one address: the gateway, on port 8080. The gateway passes each request on to one of three instances of the app, which all use the same Postgres. Each response carries a header with the name of the instance that answered, here instance-2.</figcaption>
+</figure>
+<p>A reverse proxy is the usual place for work that every request needs: spreading the load, HTTPS, caching, and hiding the servers behind it (<a href="https://en.wikipedia.org/wiki/Reverse_proxy">Wikipedia, Reverse proxy</a>).</p>
+
+<h2>Load balancing: who gets the next request</h2>
+<p><strong>Load balancing</strong> is spreading the requests over the instances. The proxy needs two things for it: a list of the instances, and a rule for picking one. Three common rules:</p>
+<ul>
+  <li><strong>Round robin:</strong> the instances take turns. The requests go to instance 1, then 2, then 3, then 1 again. By default, nginx, a widely used web server and reverse proxy, takes turns like this. So does Spring's load balancer, the library that Spring Cloud Gateway uses (below).</li>
+  <li><strong>Random:</strong> pick an instance by chance.</li>
+  <li><strong>Least connections:</strong> pick the instance that has the fewest requests open at this moment. That is fairer "when some of the requests take longer to complete" (<a href="https://nginx.org/en/docs/http/load_balancing.html">nginx's documentation</a>).</li>
+</ul>
+
+<h2>An API gateway: a reverse proxy with more work</h2>
+<p>An <strong>API gateway</strong> is a reverse proxy that is "the single entry point for all clients" of an API (<a href="https://microservices.io/patterns/apigateway.html">microservices.io</a>). Besides passing requests on, it can check logins, limit how many requests one client may send, cache responses, and send each path to another service.</p>
+<p>The three names overlap. A load balancer spreads requests. A reverse proxy stands in front, and can spread requests too. An API gateway is a reverse proxy that knows the API behind it. Many tools do all three.</p>
+<p>Known tools for this work are nginx, HAProxy, Traefik and Kong, the load balancers of the cloud providers, and Spring Cloud Gateway for Java.</p>
+
+<h2>The tool of this level: Spring Cloud Gateway</h2>
+<p>The NexEd page asks for Spring Cloud Gateway. It is a library for Spring Boot. With it, the gateway is a second, small Spring Boot app beside the shop's app, on a port of its own. It can do its work with no code beyond a main class: what it does can be written in its settings.</p>
+<p>Three things are set up, each in its own place:</p>
+<div class="table-scroll">
+<table>
+  <tr><th>What</th><th>Where</th><th>What it says</th></tr>
+  <tr><td>The gateway, and a load balancer for it</td><td>The gateway's <code>pom.xml</code>, Maven's file with the libraries that the app needs</td><td>Two libraries: the gateway's library, in one of its two variants (below), and <code>spring-cloud-starter-loadbalancer</code></td></tr>
+  <tr><td>The list of instances</td><td>The gateway's <code>application.properties</code>, Spring Boot's settings file</td><td>One line for each instance, with its address</td></tr>
+  <tr><td>The route</td><td>The same settings file</td><td>Which requests go where</td></tr>
+</table>
+</div>
+<p>The lines below show such settings for another app, written after the documentation of the two libraries. The app is a web shop with the name <code>shop</code>, and one of its instances listens on port 9001. In the lines, <code>&lt;prefix&gt;</code> stands for the settings prefix of the gateway's variant (below).</p>
+<pre><code>spring.cloud.discovery.client.simple.instances.shop[0].uri=http://localhost:9001
+<span class="cm"># ... [1] and [2]: the addresses of the other two instances</span>
+&lt;prefix&gt;.routes[0].uri=<mark>lb://shop</mark>
+&lt;prefix&gt;.routes[0].predicates[0]=<mark>Path=/api/**</mark></code></pre>
+<ul>
+  <li><p><code>…instances.shop[0].uri</code>: the first address of a list that is named <code>shop</code>. The list is fixed: it is written here, and nothing updates it while the gateway runs.</p>
+  <p>Why does the key start with <code>spring.cloud.discovery</code>? Service discovery is the way a gateway finds its instances, and Spring counts a written list as its simplest form. At level 5, a registry takes the place of the list. A registry is a service where each instance signs in when it starts (see "The price" below).</p></li>
+  <li><code>routes[0].uri=lb://shop</code>: where this route sends its requests. <code>lb</code> stands for load balancer. It means: pick one address from the list named <code>shop</code>.</li>
+  <li><code>predicates[0]=Path=/api/**</code>: which requests this route takes. A predicate is a test on the request. This one accepts every path that starts with <code>/api/</code>. The pattern <code>/**</code> accepts every path.</li>
+</ul>
+<p>A route is the gateway's basic building block: a destination, and the tests that a request must pass to go there (<a href="https://docs.spring.io/spring-cloud-gateway/reference/spring-cloud-gateway-server-webflux/glossary.html">Spring Cloud Gateway's glossary</a>). No setting picks round robin: it is the default of Spring's load balancer.</p>
+<p>Spring Cloud Gateway comes in two variants. Spring has two ways to serve web requests, called web stacks: MVC and WebFlux. Each variant is named after one of them. Each variant has its own library, and its own prefix for the settings:</p>
+<ul>
+  <li><p><strong>MVC</strong>, library <code>spring-cloud-starter-gateway-server-webmvc</code>, prefix <code>spring.cloud.gateway.server.webmvc</code>. The shop's app is built on this stack.</p>
+  <p>MVC gives each request a thread of its own. While the code of a request waits, for example for the database, its thread waits too, and can serve nobody else. That is called blocking. So the server keeps many threads ready, one for each request that it serves at the same moment.</p></li>
+  <li><strong>WebFlux</strong>, library <code>spring-cloud-starter-gateway-server-webflux</code>, prefix <code>spring.cloud.gateway.server.webflux</code>. WebFlux expects that no code blocks its thread. So the server handles all requests with a small, fixed pool of threads (<a href="https://docs.spring.io/spring-framework/reference/web/webflux/new-framework.html">Spring WebFlux, Overview</a>). Code for WebFlux works on streams of values with the library Reactor, much as TypeScript code does with the library RxJS.</li>
+</ul>
+<p>Both variants can do the routing above. Which variant the gateway takes is your choice. The variant decides three things: the library, the prefix of the settings, and the kind of code that can be added to the gateway later (the FAQ below).</p>
+
+
+<h2>A build with several modules, and a BOM</h2>
+<p>Ticket Drop is built with Maven, Java's build tool. Its project is one build with several modules: the shop's app is one module, and the gateway becomes another. The file <code>pom.xml</code> in the project's root lists the modules. Each module has a <code>pom.xml</code> of its own, with the libraries that it needs.</p>
+<p>A <code>pom.xml</code> is about what a <code>package.json</code> is in a TypeScript project, or a <code>composer.json</code> in a PHP project.</p>
+<p>The gateway's libraries belong to Spring Cloud, a family of libraries. Their versions must fit each other, and the version of Spring Boot. A BOM, short for bill of materials, takes care of that. It is a list of library versions that fit together.</p>
+<p>If the root <code>pom.xml</code> imports Spring Cloud's BOM once, no module has to write a version number for a Spring Cloud library. Ticket Drop runs on Spring Boot 4.0. Spring Cloud names its versions after a year. For Spring Boot 4.0, the fitting one is Spring Cloud 2025.1 (<a href="https://spring.io/projects/spring-cloud">Spring Cloud's table of versions</a>, read in November 2026).</p>
+
+<h2>Seeing who answered</h2>
+<p>Behind a gateway, every response comes from the gateway's one address. So how can anyone see that the load is spread? Ticket Drop's app already adds a header to each response, <code>X-Served-By</code>, with the name of the instance that answered.</p>
+<p>When an instance starts, it can be given a name of its own, in the app's setting <code>ticketdrop.instance</code>. The README's command for a second instance shows how.</p>
+<p>So to see the load being spread, send a few requests in a row through the gateway, and read that header in each response. With round robin over three instances, the three names come back in turn.</p>
+
+<h2>The price: a fixed instance list is blind</h2>
+<p>The list of instances is written in the settings, and nothing updates it. Such a list is called a <strong>fixed instance list</strong>. If an instance stops, nobody tells the gateway. So the gateway keeps sending that instance its share of the requests. With three instances, one request in three then fails.</p>
+<figure class="diagram">
+<svg viewBox="0 0 640 120" role="img" aria-labelledby="d12-title">
+  <title id="d12-title">Six requests in a row, with instance-2 stopped: instance-1 answers, instance-2 fails, instance-3 answers, instance-1 answers, instance-2 fails, instance-3 answers.</title>
+  <rect x="10" y="30" width="94" height="44" rx="4" class="dg-box" />
+  <text x="57" y="50" text-anchor="middle" class="dg-text">instance-1</text>
+  <text x="57" y="66" text-anchor="middle" class="dg-good">answers</text>
+  <rect x="114" y="30" width="94" height="44" rx="4" class="dg-box-bad" />
+  <text x="161" y="50" text-anchor="middle" class="dg-text">instance-2</text>
+  <text x="161" y="66" text-anchor="middle" class="dg-bad">fails</text>
+  <rect x="218" y="30" width="94" height="44" rx="4" class="dg-box" />
+  <text x="265" y="50" text-anchor="middle" class="dg-text">instance-3</text>
+  <text x="265" y="66" text-anchor="middle" class="dg-good">answers</text>
+  <rect x="322" y="30" width="94" height="44" rx="4" class="dg-box" />
+  <text x="369" y="50" text-anchor="middle" class="dg-text">instance-1</text>
+  <text x="369" y="66" text-anchor="middle" class="dg-good">answers</text>
+  <rect x="426" y="30" width="94" height="44" rx="4" class="dg-box-bad" />
+  <text x="473" y="50" text-anchor="middle" class="dg-text">instance-2</text>
+  <text x="473" y="66" text-anchor="middle" class="dg-bad">fails</text>
+  <rect x="530" y="30" width="94" height="44" rx="4" class="dg-box" />
+  <text x="577" y="50" text-anchor="middle" class="dg-text">instance-3</text>
+  <text x="577" y="66" text-anchor="middle" class="dg-good">answers</text>
+  <text x="317" y="18" text-anchor="middle" class="dg-muted">requests 1 to 6, with instance-2 stopped</text>
+  <text x="317" y="102" text-anchor="middle" class="dg-bad">One request in three fails, until someone takes instance-2 off the list.</text>
+</svg>
+<figcaption>Six requests in a row, with instance-2 stopped. The gateway still takes turns over all three addresses of its fixed instance list, so requests 2 and 5 fail. That goes on until someone takes instance-2 off the list.</figcaption>
+</figure>
+<p>Two ways let the gateway skip a stopped instance:</p>
+<ul>
+  <li><strong>Health checks.</strong> The load balancer asks each instance now and then whether it is alive, and skips the ones that do not answer. In Spring's load balancer, one setting switches that on (<a href="https://docs.spring.io/spring-cloud-commons/reference/spring-cloud-commons/loadbalancer.html">Spring Cloud LoadBalancer</a>).</li>
+  <li><strong>Service discovery.</strong> The list is no longer written down. Each instance signs in at a registry when it starts, and the gateway asks the registry (level 5).</li>
+</ul>
+<p>Two more costs come with any gateway. It is one more app to run. And every request takes one more trip over the network: from the browser to the gateway, and then from the gateway to an instance. And if the one gateway stops, the shop is gone, however many instances run behind it.</p>
+
+
+<h2>The choice: which tool in front</h2>
+<p>Each of the tools named above can spread requests over three instances. The choice turns on two questions. What else must the tool in front do later? And what does the team already know? Spring Cloud Gateway is a Spring Boot app, so its settings and its code are in the same stack as the shop's app.</p>
+<p>For this level, the NexEd page has made the choice: it asks for Spring Cloud Gateway.</p>
+
+
+<h2>Traps</h2>
+<ul>
+  <li>If the gateway's <code>pom.xml</code> has the library of one variant, and the routes stand under the prefix of the other variant, the gateway reads no route. So it probably starts without an error, and responds to every request with status 404: no route takes the request. The same probably goes for any other prefix, such as <code>spring.cloud.gateway.routes</code>, which carries no variant's name.</li>
+  <li>If the load balancer's library is missing from the gateway's <code>pom.xml</code>, nothing can turn <code>lb://shop</code> into the address of an instance. The gateway then probably responds to every request with status 503, as it does when the load balancer finds no instance (<a href="https://docs.spring.io/spring-cloud-gateway/reference/spring-cloud-gateway-server-webflux/global-filters.html">Spring Cloud Gateway, Global Filters</a>).</li>
+  <li>If the instances are given no name, each instance reports the name of the computer in <code>X-Served-By</code>. If three instances run on one laptop, all three then report the same name, so the header cannot show that the load is spread.</li>
+  <li>If a team expects the gateway to notice a stopped instance by itself, it is wrong for a fixed instance list with no health check.</li>
+</ul>
+
+
+<dl class="terms">
+  <dt>Reverse proxy</dt>
+  <dd>A server in front of other servers. It takes every request, passes it on to one of the servers behind it, and passes the response back.</dd>
+  <dt>Load balancing</dt>
+  <dd>Spreading requests over the instances. With round robin, the instances take turns: instance 1, 2, 3, then 1 again.</dd>
+  <dt>API gateway</dt>
+  <dd>The single front door that receives every request and forwards it to one of the instances. It can also do work that every request needs, such as checking logins or caching.
+    <span class="avoid">Also called: gateway.</span></dd>
+  <dt>Fixed instance list</dt>
+  <dd>The instances' addresses written in the gateway's properties (<code>spring.cloud.discovery.client.simple.instances</code>). Blind to an instance that stops.
+    <span class="avoid">Also called: static list.</span></dd>
+</dl>
+
+
+
+<details>
+  <summary>FAQ (3 questions)</summary>
+  <p><strong>Does the gateway keep the logins?</strong> No. It passes each request on with its cookies, and it keeps nothing between two requests. Where a login lives is the subject of <a href="06-where-a-login-lives.html">Parts 6</a> and <a href="07-a-login-that-survives-a-change-of-instance.html">7</a>.</p>
+  <p><strong>WebFlux or MVC: which variant?</strong> Both can route. But they are built on two different web stacks of Spring. So a setting for one variant does not fit the other: the first trap above is about that.</p>
+  <p>Code that is written for the gateway of one variant probably does not fit the other either, because the two stacks ask for two kinds of code: MVC code may block its thread, and WebFlux code may not.</p>
+  <p>So before you pick a variant, check in its documentation that it covers what the gateway must do at the later levels (the next question): a cache for responses, a fallback, and a limit on requests.</p>
+  <p><strong>What does the gateway do at the later levels?</strong> It gets more work. At level 3 it caches responses. At level 5 it finds the instances through a registry, in place of the fixed instance list.</p>
+  <p>At level 10 it gets a fallback: a response of its own for a service that fails. At level 11 it limits how many requests a client may send, and runs a waiting room: visitors get a place in line, and are let in at a rate that you choose.</p>
+</details>
+
+<h2>Check yourself</h2>
+<div id="quiz"></div>
+<p>Primary source: <a href="https://nginx.org/en/docs/http/load_balancing.html">nginx, Using nginx as HTTP load balancer</a>. It is one short page, for another tool than Spring's: round robin, least connections, and what happens to a server that fails.</p>
+
+<hr>
+<footer class="lesson-footer">
+  <p>Previous: <a href="04-scaling-up.html">Scaling up, scaling out, and what a second instance breaks</a>. Next: <a href="06-where-a-login-lives.html">Where a login lives, with cookies, browser storage and sessions</a>. <a href="index.html">All parts of level 1</a>.</p>
+</footer>
+</main>
+<script src="../assets/quiz.js"></script>
+<script>
+renderQuiz('quiz', [
+  {
+    q: 'One of three instances, instance-2, stops. The gateway has a fixed instance list with all three, and no health check. What happens?',
+    options: [
+      'The gateway drops instance-2 after a few seconds',
+      'One request in three fails from then on',
+      'The other two instances take over its requests',
+    ],
+    correct: 1,
+    explain: 'Nobody tells the gateway that instance-2 is gone. It keeps taking turns over all three addresses, so every third request fails. A health check or a registry closes that gap.',
+  },
+  {
+    q: 'A route has the address lb://shop. What does the gateway do with a request for that route?',
+    options: [
+      'It picks one instance from that named list',
+      'It sends the request to all three instances',
+      'It sends it to a host named shop',
+    ],
+    correct: 0,
+    explain: 'lb stands for load balancer. The load balancer picks one address from the list named shop, in turn by default, and the gateway passes the request on to it. A request goes to one instance, never to all of them. And shop is no host name here: it is the name of the list in the gateway\'s settings.',
+  },
+  {
+    q: 'The gateway starts without an error, and every request gets status 404. Which mistake fits?',
+    options: [
+      'One of the three instances has been stopped',
+      'The load balancer library is missing from pom.xml',
+      'The routes stand under the wrong settings prefix',
+    ],
+    correct: 2,
+    explain: 'Status 404 for every request fits a gateway that has no route for it. Routes under the prefix of the other variant are not read, so the gateway starts and finds no route at all. A stopped instance makes one request in three fail, not all of them. And a missing load balancer library does not hide the routes: the gateway then cannot find an instance, which is another failure.',
+  },
+  {
+    q: 'A team has a reverse proxy that spreads requests over three instances. What would make that proxy an API gateway?',
+    options: [
+      'More instances behind it, on more machines',
+      'Work for all clients: logins, limits, paths',
+      'A smarter rule than plain round robin',
+    ],
+    correct: 1,
+    explain: 'An API gateway is a reverse proxy that is the single entry point for all clients of an API, and that does work for that API: it can check logins, limit how many requests a client may send, cache responses, and send each path to another service. More instances, or another rule for picking one, change the load balancing. They do not change the kind of server.',
+  },
+  {
+    q: 'Most requests of a site take 20 milliseconds, and some take 20 seconds. One instance is still busy with several slow ones. Which rule keeps new requests away from it?',
+    options: [
+      'The rule in which instances simply take turns',
+      'The rule that picks an instance by chance',
+      'The rule that counts open requests per instance',
+    ],
+    correct: 2,
+    explain: 'Taking turns is round robin, and picking by chance is random. Both count requests, not work: the busy instance still gets its next turn, or its share by chance. The third rule is least connections. It looks at how many requests each instance has open at this moment, and picks the instance with the fewest. nginx\'s documentation calls that fairer "when some of the requests take longer to complete".',
+  },
+  {
+    q: 'A shop runs ten instances behind one gateway, and the gateway stops. What do the visitors get?',
+    options: [
+      'Nothing: the one address is gone',
+      'The shop, from the ten instances',
+      'The shop, after a short wait',
+    ],
+    correct: 0,
+    explain: 'Every request goes through the one address of the gateway. If the one gateway stops, no request reaches an instance, however many of them run. Nothing brings it back by itself either. That is a cost of any gateway, next to one more app to run and one more trip over the network for every request.',
+  },
+  {
+    q: 'With service discovery, how does a gateway learn which instances exist?',
+    options: [
+      'A developer adds each address by hand',
+      'Each instance signs in at a registry',
+      'The gateway scans the ports at start',
+    ],
+    correct: 1,
+    explain: 'With service discovery, each instance signs in at a registry when it starts, and the gateway asks the registry. So nobody writes the list down, and an instance that is gone can drop off it. Addresses added by hand are a fixed instance list, which is blind to an instance that stops. And a gateway scans nothing: it knows only what its list or the registry tells it.',
+  },
+  {
+    q: 'A build has two modules, an app and a gateway, and both use libraries of one family. Why does the root of the build import a BOM for that family?',
+    options: [
+      'So that modules can import each other',
+      'So that every module builds much faster',
+      'So that no module writes versions itself',
+    ],
+    correct: 2,
+    explain: 'A BOM, a bill of materials, is a list of library versions that fit together. The root pom.xml imports it once. After that, no module writes a version number for those libraries, so their versions cannot drift apart. A BOM has nothing to do with speed, or with which module uses which.',
+  },
+  {
+    q: 'Spring Cloud Gateway comes in two variants, MVC and WebFlux. What changes with the variant?',
+    options: [
+      'The library, and the prefix of its settings',
+      'The rule by which the instances are picked',
+      'Whether the gateway can route requests at all',
+    ],
+    correct: 0,
+    explain: 'Each variant has a library of its own, and a settings prefix of its own. Settings under the prefix of the other variant are not read. Both variants can route. And the rule for picking an instance belongs to the load balancer, which is a library of its own.',
+  },
+  {
+    q: 'Code for the WebFlux stack must not do one thing that code for the MVC stack may do. Which thing?',
+    options: [
+      'Read the headers of a request',
+      'Block its thread while it waits',
+      'Call a service over the network',
+    ],
+    correct: 1,
+    explain: 'MVC gives each request a thread of its own, so that thread may wait, for example for the database. WebFlux handles all requests with a small, fixed number of threads. If code blocks one of those threads, every request that needs the thread waits with it. Reading headers and calling a service are fine on both stacks.',
+  },
+  {
+    q: 'Three instances of Ticket Drop run on one laptop, and none was given a name. What does the header X-Served-By show for three requests in a row?',
+    options: [
+      'Three names: the ports of the instances',
+      'The same name three times: the laptop\'s',
+      'No header: it needs a name first',
+    ],
+    correct: 1,
+    explain: 'An instance without a name reports the name of the computer. On one laptop, all three instances report that same name. So the header cannot show that the load is spread, until each instance gets a name of its own.',
+  },
+  {
+    q: 'A route of a gateway has a destination and a predicate. What is the predicate?',
+    options: [
+      'The instance that gets the next request',
+      'The rule that picks the next instance',
+      'A test that a request must pass',
+    ],
+    correct: 2,
+    explain: 'A route says where requests go, and which requests it takes. The predicate is the second part: a test on the request, for example on its path. Which instance gets the request is decided after that, by the load balancer and its rule, such as round robin.',
+  },
+  {
+    q: 'What does a health check let a load balancer do?',
+    options: [
+      'Restart an instance that has stopped working',
+      'Skip an instance that gives no answer',
+      'Add each new instance to its list',
+    ],
+    correct: 1,
+    explain: 'With health checks, the load balancer asks each instance now and then whether it is alive, and skips the ones that do not answer. It restarts nothing: a stopped instance stays stopped until somebody starts it. And it adds nothing to a fixed instance list. New instances come onto a list by themselves only with service discovery.',
+  },
+]);
+</script>
+</body>
+</html>

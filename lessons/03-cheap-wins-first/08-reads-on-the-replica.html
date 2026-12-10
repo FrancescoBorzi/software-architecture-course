@@ -1,0 +1,236 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Reads on the replica, decisions on the primary: Cheap Wins First, level 3</title>
+<link rel="stylesheet" href="../assets/style.css">
+<link rel="stylesheet" href="../assets/diagrams.css">
+</head>
+<body>
+<main>
+<header class="lesson-header">
+  <p class="kicker">Level 3, Cheap Wins First &middot; part 8 of 12 &middot; about 15 minutes</p>
+  <h1>Reads on the replica, decisions on the primary</h1>
+</header>
+<p class="steps" data-steps="4">You need this for: step 4 of level 3.</p>
+
+<h2>The problem: a read that decides on old data</h2>
+<p>Suppose Ticket Drop has two databases. The primary takes every write. The replica is a second Postgres that replays the primary's changes a moment later, and it answers reads only (<a href="07-a-read-replica.html">Part 7</a>).</p>
+<p>So which reads go to the replica? Say Bob clicks seat 12, and the app asks the replica "is seat 12 still free?". Anna took seat 12 a moment ago, and the replica does not have that change yet. It says yes. If the app trusts that yes and gives Bob the seat, two people have seat 12.</p>
+
+<h2>The idea: sort the queries by what old data costs</h2>
+<p>One question sorts every query of the app: "if this answer is two seconds old, who is harmed, and how badly?" The level's NexEd page asks it in these words.</p>
+<p>That question keeps three kinds of query on the primary:</p>
+<ul>
+  <li><strong>Writes.</strong> The replica refuses them.</li>
+  <li><strong>Reads that decide</strong> who gets a seat, or about money. The replica may not have the seat that was sold a moment ago.</li>
+  <li><strong>Reads that must show what the same visitor just wrote.</strong> The ticket that Anna just paid for is one: a moment after her payment, "My tickets" must show it.</li>
+</ul>
+<p>Every other read may go to the replica. Such a read only shows something, and nobody is harmed when it is a moment old. The seat map is an example: it only shows which seats are free. The hold itself decides, and it asks the primary.</p>
+<p>Only the buyer who just held a seat must see that seat on the map at once. <a href="09-read-your-writes.html">Part 9</a> shows how that buyer's reads can skip the replica for a short time.</p>
+<p>Sending only such reads to a replica is called read/write splitting. So the work is to go through the app's queries one by one, with that question, and to note the reason for each one.</p>
+<figure class="diagram">
+<svg viewBox="0 0 640 220" role="img" aria-labelledby="d4-title">
+  <title id="d4-title">In one design, each instance has two connection pools. One pool sends every write, every read that decides and every read of a visitor's own last write to the primary Postgres. The other pool sends the reads that may be a little old to the replica Postgres. The primary sends its log of changes to the replica, which replays it a moment later and is read-only.</title>
+  <defs>
+    <marker id="d4-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" class="dg-arrow" />
+    </marker>
+  </defs>
+  <rect x="10" y="20" width="190" height="180" rx="4" class="dg-box" />
+  <text x="105" y="44" text-anchor="middle" class="dg-label">Each instance</text>
+  <rect x="26" y="60" width="158" height="52" rx="4" class="dg-soft" />
+  <text x="105" y="82" text-anchor="middle" class="dg-text">a pool for the primary</text>
+  <text x="105" y="100" text-anchor="middle" class="dg-muted">its own connections</text>
+  <rect x="26" y="132" width="158" height="52" rx="4" class="dg-soft" />
+  <text x="105" y="154" text-anchor="middle" class="dg-text">a pool for the replica</text>
+  <text x="105" y="172" text-anchor="middle" class="dg-muted">its own connections</text>
+
+  <path d="M 184 86 L 428 60" class="dg-line" marker-end="url(#d4-arrow)" />
+  <text x="306" y="50" text-anchor="middle" class="dg-text">writes, reads that decide</text>
+  <text x="306" y="93" text-anchor="middle" class="dg-muted">and reads of your own last write</text>
+  <path d="M 184 158 L 428 166" class="dg-line" marker-end="url(#d4-arrow)" />
+  <text x="306" y="150" text-anchor="middle" class="dg-text">reads that may be a little old</text>
+
+  <rect x="430" y="26" width="200" height="62" rx="10" class="dg-box" />
+  <text x="530" y="52" text-anchor="middle" class="dg-label">Postgres, the primary</text>
+  <text x="530" y="71" text-anchor="middle" class="dg-muted">never behind</text>
+
+  <path d="M 530 88 L 530 134" class="dg-line dg-dashed" marker-end="url(#d4-arrow)" />
+  <text x="538" y="115" class="dg-muted">its log of changes</text>
+
+  <rect x="430" y="136" width="200" height="62" rx="10" class="dg-core" />
+  <text x="530" y="162" text-anchor="middle" class="dg-label">Postgres, the replica</text>
+  <text x="530" y="181" text-anchor="middle" class="dg-muted">a moment behind, read-only</text>
+</svg>
+<figcaption>Each instance has two connection pools. One sends every write, every read that decides and every read of a visitor's own last write to the primary. The other sends the reads that may be a little old to the replica, which gets the primary's changes a moment later.</figcaption>
+</figure>
+
+<h2>How code can pick a database: two ways</h2>
+<p>A connection pool is an instance's fixed set of open database connections (level 2). With a replica, each instance gets two pools. One has connections to the primary, as before. The other has connections to the replica. Code can pick between the two in two ways.</p>
+
+<p><strong>The first way: the code names the database that it wants.</strong> Each pool gets its own <code>JdbcTemplate</code>, Spring's helper that runs SQL. So code picks a database by the <code>JdbcTemplate</code> it asks for.</p>
+<p>Take a web shop, as another example. It has a primary and a replica too, and its code says "follower" for the replica, another common word for it. A settings class, marked with Spring's <code>@Configuration</code>, makes one <code>JdbcTemplate</code> for each pool. <code>@Bean</code> tells Spring that a method makes an object it may hand out, and the method's name becomes the object's name:</p>
+<pre><code>@Bean
+<mark>@Primary</mark>
+public JdbcTemplate mainJdbc(DataSource main) {
+    return new JdbcTemplate(main);
+}
+
+@Bean
+public JdbcTemplate <mark>followerJdbc</mark>(@Qualifier("followerDataSource") DataSource follower) {
+    return new JdbcTemplate(follower);
+}</code></pre>
+<ul>
+  <li><code>@Primary</code>: Spring's mark for the default object of a type: the one that code gets when it names none. The word has nothing to do with the primary database.</li>
+  <li><code>@Qualifier("followerDataSource")</code>: asks for an object by its name.</li>
+  <li><code>DataSource</code>: Java's type for an object that hands out database connections. In a Spring Boot app, it is a connection pool. The shop has two: the one for the primary, which is marked <code>@Primary</code> too, and one with the name <code>followerDataSource</code>, for the replica.</li>
+</ul>
+<p>Then the class that reads the shop's product pages asks for both:</p>
+<pre><code>public ProductReader(<mark>JdbcTemplate main</mark>,
+                     <mark>@Qualifier("followerJdbc")</mark> JdbcTemplate follower) {</code></pre>
+<p>What each way of asking gets from Spring:</p>
+<div class="table-scroll">
+<table>
+  <tr><th>The code asks for</th><th>Spring gives</th></tr>
+  <tr><td><code>JdbcTemplate main</code>, with no <code>@Qualifier</code></td><td>The default one: the primary's, which the settings class marks with Spring's annotation <code>@Primary</code></td></tr>
+  <tr><td><code>@Qualifier("followerJdbc") JdbcTemplate follower</code></td><td>The other one, by its name: the replica's</td></tr>
+  <tr><td>Not in the code above: a parameter named <code>followerJdbc</code>, with no <code>@Qualifier</code></td><td>Still the primary's. The parameter's name does not count, because <code>@Primary</code> wins over a name (<a href="https://docs.spring.io/spring-framework/reference/core/beans/annotation-config/autowired-qualifiers.html">Spring reference</a>)</td></tr>
+</table>
+</div>
+<p>If you know Angular: a <code>@Bean</code> method is like a provider, and an <code>InjectionToken</code> does the job of <code>@Qualifier</code>, though it is an object, not a name.</p>
+<p>In the first way, the settings class also decides which database is the default. In the shop's code above, it is the primary. Code that leaves out <code>@Qualifier("followerJdbc")</code> then reads the primary. That is one more read for the primary, which the replica was meant to take. It is never a wrong result. And all the older code keeps using the primary without a changed line.</p>
+<p>With the replica as the default, it is the other way round. Code that leaves the name out then sends a write, or a read that decides, to a database that is read-only and a moment behind.</p>
+
+<p><strong>The second way: a rule picks the database, each time a connection is taken.</strong> Spring has a class for this, <code>AbstractRoutingDataSource</code>. The app's code then sees one <code>DataSource</code>, and no class names a database.</p>
+<p>Each time the code takes a connection from it, the class picks the real database by a key, "usually" taken from the running transaction (<a href="https://docs.spring.io/spring-framework/docs/current/javadoc-api/org/springframework/jdbc/datasource/lookup/AbstractRoutingDataSource.html">Spring's javadoc</a>). The class is abstract: an app that uses it writes the method that returns the key. When no database fits the key, the connection comes from a default one, which the app sets (same javadoc).</p>
+<p>Take the key "is this transaction marked as read-only?", for example. Spring lets code mark a transaction that way, with <code>@Transactional(readOnly = true)</code>. But that key asks "is it a read?", and the right question is "may it be old?". The shop's page "My orders" is a read. So with that key it would go to the replica, where an order that was placed a second ago may be missing.</p>
+<p>A key that fits would have to say "this read may be old". Then each such read has to carry that mark, so somebody must remember to set it. That is the same cost that the first way has.</p>
+<div class="table-scroll">
+<table>
+  <tr><th></th><th>The code names the database</th><th>A rule picks the database</th></tr>
+  <tr><td>Who decides for a read</td><td>The developer who writes that read</td><td>The method that returns the key, once for all reads</td></tr>
+  <tr><td>What a new read needs</td><td>The name of the replica's <code>JdbcTemplate</code>, when the read may use the replica</td><td>Nothing, when the rule fits it</td></tr>
+  <tr><td>What can go wrong</td><td>The replica is the default, and a read that decides leaves the name out</td><td>The key does not ask "may it be old?", and a read of a visitor's own write goes to the replica</td></tr>
+</table>
+</div>
+
+<h2>The price: when the replica is down</h2>
+<p>If a read can only ask the replica, that read fails while the replica is down. Holds and payments still work, because they ask the primary. Level 10 comes back to this: there, a test stops the replica while people use the shop.</p>
+
+<h2>Traps</h2>
+<ul>
+  <li>If every read goes to the replica, because "a read changes nothing", then "My tickets" can miss the ticket that Anna paid for a second ago. And if her session is stored in Postgres too, her next click can find no session yet, for the same reason.</li>
+  <li><p>If a payment checks the hold on the replica with a row lock, such as <code>SELECT … FOR UPDATE</code> (level 1), the check fails with an error. A replica cannot take row locks (PostgreSQL docs, Hot Standby).</p>
+  <p>Without a row lock, the check would run on the replica. But the replica can be a moment behind, so the check decides on old data. A payment right after the hold can then find no hold, and be refused.</p></li>
+</ul>
+
+<dl class="terms">
+  <dt>Read/write splitting</dt>
+  <dd>Reads that may be a little old go to a replica. Writes, reads that decide, and reads that must show the visitor's own last write stay on the primary.</dd>
+</dl>
+
+<details>
+  <summary>FAQ (2 questions)</summary>
+  <p><strong>Does the replica make the shop faster?</strong> Probably not by much, when caches stand in front of it, because the caches answer first. Say 1,000 reads arrive. The gateway's cache answers 900 of them, and the app's cache answers 25 of the other 100. Then only 75 reads reach the replica.</p>
+  <p>But the replica does take those reads off the primary, so the primary keeps its connections for holds and payments. The replica does nothing for the writes (<a href="12-what-caches-and-a-replica-cannot-scale.html">Part 12</a>).</p>
+  <p><strong>What if the replica falls far behind?</strong> Then every read from it is older, by as much as the lag. Postgres does not stop those reads: they keep going to the replica, unless the app's own code decides otherwise. A graph can show the lag (<a href="11-seeing-it-work.html">Part 11</a>), so that somebody notices.</p>
+</details>
+
+<h2>Check yourself</h2>
+<div id="quiz"></div>
+<p>Primary source: <a href="https://www.postgresql.org/docs/current/hot-standby.html">PostgreSQL, Hot Standby</a>. Read "User's Overview": what a query on a replica may do, and what it may not.</p>
+
+<hr>
+<footer class="lesson-footer">
+  <p>Previous: <a href="07-a-read-replica.html">A read replica, a second Postgres that follows the first</a>. Next: <a href="09-read-your-writes.html">Read-your-writes, the buyer sees their own seat</a>. <a href="index.html">All parts of level 3</a>.</p>
+</footer>
+</main>
+<script src="../assets/quiz.js"></script>
+<script>
+renderQuiz('quiz', [
+{
+    q: 'Anna pays for seat 12 and opens "My tickets" at once. The app reads "My tickets" from the replica. What can she see?',
+    options: [
+      'Her ticket: a commit always reaches the replica',
+      'An empty list: the replica holds no tickets',
+      'No ticket for seat 12: the replica lags',
+    ],
+    correct: 2,
+    explain: 'The replica gets her payment a moment later, so a read right after it may not find the new ticket. By default, a commit does not wait for the replica. Her older tickets are there: the replica has every table of the primary. So a read that must show what the same visitor just wrote stays on the primary, though it decides nothing.',
+  },
+  {
+    q: 'A bank\'s app has a primary and a replica. Which of these reads must stay on the primary, though it decides nothing?',
+    options: [
+      'The list of transfers the customer just made',
+      'The list of branches with their opening hours',
+      'The page that only shows today\'s exchange rates',
+    ],
+    correct: 0,
+    explain: 'Ask of each read: if it is two seconds old, who is harmed? Nobody is harmed by opening hours or exchange rates that are a moment old, as long as the page only shows them. The list of transfers decides nothing either. But it must show what the same customer just wrote: a transfer that is missing there makes her doubt that it worked.',
+  },
+  {
+    q: 'In one app, a JdbcTemplate with no @Qualifier is the replica\'s. A developer writes a new hold and leaves @Qualifier out. What happens to the hold?',
+    options: [
+      'The hold works, a moment later than usual',
+      'The hold fails: a replica refuses every write',
+      'The hold works: Spring finds the primary itself',
+    ],
+    correct: 1,
+    explain: 'With the replica as the default, code that leaves the name out talks to the replica. A hold is a write, and a replica\'s connections are read-only, so the hold fails. Spring does not look at what the SQL does: it gives the code the default object. With the primary as the default, the same mistake costs only one more read for the primary.',
+  },
+  {
+    q: 'A settings class marks one JdbcTemplate with @Primary and gives the other one the name followerJdbc. A constructor has the parameter "JdbcTemplate followerJdbc", with no @Qualifier. Which one does Spring give it?',
+    options: [
+      'The one named followerJdbc: the name matches it exactly',
+      'Neither one: Spring stops, because two of them fit',
+      'The one marked @Primary: the mark beats the name',
+    ],
+    correct: 2,
+    explain: '@Primary marks the default object of a type, and it wins over a parameter\'s name. So this constructor gets the primary\'s JdbcTemplate, and its reads never reach the replica. Spring does not stop: @Primary settles which of the two it takes. Only @Qualifier("followerJdbc") gets the other one.',
+  },
+  {
+    q: 'A web shop sends the reads of its product pages to the replica only. The replica stops. What still works?',
+    options: [
+      'Product pages: the primary takes them over',
+      'Orders and payments: they ask the primary',
+      'Everything: the caches hide that it stopped',
+    ],
+    correct: 1,
+    explain: 'A read that can only ask the replica fails while the replica is down. Nothing sends it to the primary by itself: that would take code. A cache hides it only until its entries run out. The writes never needed the replica, so orders and payments go on.',
+  },
+  {
+    q: 'A payment checks the hold with SELECT … FOR UPDATE. A developer sends that query to the replica. What happens?',
+    options: [
+      'It fails, because a replica cannot take row locks',
+      'It works, but the lock is a moment late',
+      'It works, and the replica locks the primary\'s row',
+    ],
+    correct: 0,
+    explain: 'FOR UPDATE locks a row, and a replica cannot take row locks: its connections are read-only. So the query fails with an error. And a check that decides about a seat and money belongs on the primary anyway, where no hold is missing.',
+  },
+  {
+    q: 'A web shop routes each call by the key "is this transaction marked as read-only?". Its page "My orders" is read in a read-only transaction. Where does that read go?',
+    options: [
+      'To the primary: reads of own writes go there',
+      'To the primary: the default one takes every read',
+      'To the replica: a new order may be missing',
+    ],
+    correct: 2,
+    explain: 'The rule only knows its key. "My orders" is a read, so the key says read-only, and the call goes to the replica. There, an order that was placed a second ago may be missing. The default database gets a call only when no database fits the key. The key asks "is it a read?", and the right question is "may it be old?".',
+  },
+  {
+    q: 'The replica falls a full minute behind. What does Postgres do with the reads that the app still sends to it?',
+    options: [
+      'It refuses them until the replica catches up',
+      'It answers them, with data a minute old',
+      'It sends them on to the primary instead',
+    ],
+    correct: 1,
+    explain: 'A replica that is behind still answers: with what it has, which is then a minute old. Postgres does not refuse those reads, and it does not pass them on to the primary. Only the app\'s own code can send them elsewhere. A graph of the lag shows that it is time to.',
+  },
+]);
+</script>
+</body>
+</html>

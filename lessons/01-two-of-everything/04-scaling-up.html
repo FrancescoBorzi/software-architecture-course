@@ -1,0 +1,251 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Scaling up, scaling out, and what a second instance breaks: Two of Everything, level 1</title>
+<link rel="stylesheet" href="../assets/style.css">
+<link rel="stylesheet" href="../assets/diagrams.css">
+</head>
+<body>
+<main>
+<header class="lesson-header">
+  <p class="kicker">Level 1, Two of Everything &middot; part 4 of 9 &middot; about 13 minutes</p>
+  <h1>Scaling up, scaling out, and what a second instance breaks</h1>
+</header>
+<p class="steps" data-steps="4 5">You need this for: steps 4 and 5 of level 1.</p>
+
+
+<h2>The problem: one instance has a limit</h2>
+<p>An <strong>instance</strong> is one running app. Ticket Drop runs as one instance, on one machine. That instance can answer only so many requests per second. On Friday at 10:00, ten thousand people come for 200 seats: the drop. A load estimate (<a href="01-load-estimation.html">Part 1</a>) says how many requests per second the drop sends.</p>
+<p>What can a team do when one instance is not enough?</p>
+
+<h2>Two ways to carry more</h2>
+<ul>
+  <li><strong>Scale up</strong>, also called vertical scaling: give the one instance a bigger machine, with more CPUs and more memory.</li>
+  <li><strong>Scale out</strong>, also called horizontal scaling: run more instances of the same app, side by side.</li>
+</ul>
+<figure class="diagram">
+<svg viewBox="0 0 640 190" role="img" aria-labelledby="d9-title">
+  <title id="d9-title">Two ways to carry more load. Scale up: the one instance of the app moves to a bigger machine. Scale out: three instances of the same app run side by side.</title>
+  <defs>
+    <marker id="d9-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" class="dg-arrow" />
+    </marker>
+  </defs>
+  <text x="160" y="22" text-anchor="middle" class="dg-label">Scale up: a bigger machine</text>
+  <rect x="24" y="84" width="80" height="46" rx="4" class="dg-box" />
+  <text x="64" y="112" text-anchor="middle" class="dg-text">the app</text>
+  <path d="M 104 107 L 148 107" class="dg-line" marker-end="url(#d9-arrow)" />
+  <rect x="150" y="42" width="146" height="130" rx="4" class="dg-core" />
+  <text x="223" y="100" text-anchor="middle" class="dg-label">the app</text>
+  <text x="223" y="120" text-anchor="middle" class="dg-muted">more CPUs, more memory</text>
+
+  <line x1="320" y1="10" x2="320" y2="180" class="dg-lifeline" />
+
+  <text x="480" y="22" text-anchor="middle" class="dg-label">Scale out: more instances</text>
+  <rect x="344" y="84" width="80" height="46" rx="4" class="dg-box" />
+  <text x="384" y="112" text-anchor="middle" class="dg-text">the app</text>
+  <path d="M 424 107 L 468 107" class="dg-line" marker-end="url(#d9-arrow)" />
+  <rect x="470" y="42" width="146" height="38" rx="4" class="dg-core" />
+  <text x="543" y="66" text-anchor="middle" class="dg-text">instance 1</text>
+  <rect x="470" y="88" width="146" height="38" rx="4" class="dg-core" />
+  <text x="543" y="112" text-anchor="middle" class="dg-text">instance 2</text>
+  <rect x="470" y="134" width="146" height="38" rx="4" class="dg-core" />
+  <text x="543" y="158" text-anchor="middle" class="dg-text">instance 3</text>
+</svg>
+<figcaption>Two ways to carry more load. Scaling up gives the one instance of the app a bigger machine. Scaling out runs more instances of the same app, side by side.</figcaption>
+</figure>
+<div class="table-scroll">
+<table>
+  <tr><th></th><th>Scale up</th><th>Scale out</th></tr>
+  <tr><td>What changes</td><td>The machine</td><td>The number of instances</td></tr>
+  <tr><td>What the code must do</td><td>Nothing new</td><td>It must work as several instances</td></tr>
+  <tr><td>Where it ends</td><td>At the biggest machine that can be had</td><td>At what the instances share, such as the one database (level 3)</td></tr>
+  <tr><td>When a machine stops</td><td>Everything stops</td><td>The other instances go on</td></tr>
+  <tr><td>What else it needs</td><td>Nothing</td><td>One address in front that spreads the requests (<a href="05-one-address-for-many-instances.html">Part 5</a>)</td></tr>
+</table>
+</div>
+<p>Scaling up is the simpler of the two, because nothing in the code changes. Scaling out carries more load, and it survives a machine that stops. But scaling out only works if the app works as several instances. Ticket Drop, as it is, does not.</p>
+
+<h2>What a second instance breaks</h2>
+<p>The app was written as if only one instance would ever run. So each instance keeps some things to itself. The NexEd page names three: "state in memory, timers, and checks that are followed by an action".</p>
+<div class="table-scroll">
+<table>
+  <tr><th>What an instance keeps to itself</th><th>In Ticket Drop</th><th>What goes wrong</th></tr>
+  <tr><td>State in memory</td><td>The logins</td><td>A visitor logs in on one instance, and the other instance does not know that visitor (<a href="06-where-a-login-lives.html">Parts 6</a> and <a href="07-a-login-that-survives-a-change-of-instance.html">7</a>)</td></tr>
+  <tr><td>A timer</td><td>The digest: a mail that tells the organiser how many tickets are sold</td><td>Each instance sends the mail, so the organiser gets it twice (<a href="08-a-job-that-must-run-once.html">Part 8</a>)</td></tr>
+  <tr><td>A check that is followed by an action</td><td>Reserving a seat, and paying for it</td><td>Two requests both pass the check. This one goes wrong with one instance too (<a href="02-a-race-for-one-seat.html">Parts 2</a> and <a href="03-one-sale.html">3</a>)</td></tr>
+</table>
+</div>
+<figure class="diagram">
+<svg viewBox="0 0 640 250" role="img" aria-labelledby="d10-title">
+  <title id="d10-title">Three instances of the app. Each one has its own memory with the logins, its own timer for the digest, and its own checks before it acts. All three use one Postgres, the only thing that they share.</title>
+  <rect x="20" y="20" width="190" height="122" rx="4" class="dg-box" />
+  <text x="115" y="44" text-anchor="middle" class="dg-label">Instance 1</text>
+  <text x="115" y="72" text-anchor="middle" class="dg-text">memory: the logins</text>
+  <text x="115" y="96" text-anchor="middle" class="dg-text">timer: the digest</text>
+  <text x="115" y="120" text-anchor="middle" class="dg-text">check, then act</text>
+  <rect x="225" y="20" width="190" height="122" rx="4" class="dg-box" />
+  <text x="320" y="44" text-anchor="middle" class="dg-label">Instance 2</text>
+  <text x="320" y="72" text-anchor="middle" class="dg-text">memory: the logins</text>
+  <text x="320" y="96" text-anchor="middle" class="dg-text">timer: the digest</text>
+  <text x="320" y="120" text-anchor="middle" class="dg-text">check, then act</text>
+  <rect x="430" y="20" width="190" height="122" rx="4" class="dg-box" />
+  <text x="525" y="44" text-anchor="middle" class="dg-label">Instance 3</text>
+  <text x="525" y="72" text-anchor="middle" class="dg-text">memory: the logins</text>
+  <text x="525" y="96" text-anchor="middle" class="dg-text">timer: the digest</text>
+  <text x="525" y="120" text-anchor="middle" class="dg-text">check, then act</text>
+
+  <path d="M 115 142 L 262 186" class="dg-line" />
+  <path d="M 320 142 L 320 186" class="dg-line" />
+  <path d="M 525 142 L 378 186" class="dg-line" />
+  <rect x="205" y="186" width="230" height="50" rx="10" class="dg-core" />
+  <text x="320" y="208" text-anchor="middle" class="dg-label">Postgres</text>
+  <text x="320" y="226" text-anchor="middle" class="dg-muted">shared by all instances</text>
+</svg>
+<figcaption>What is inside an instance exists once per instance: its memory with the logins, its timer for the digest, and each check that it makes before it acts. The instances do not know each other. Postgres is the only thing that all of them share.</figcaption>
+</figure>
+<p>So when a second instance starts beside the first, on a port of its own, two things are worth watching:</p>
+<ul>
+  <li><strong>The login.</strong> Log in on the first instance. Then call the second instance from the same browser, so that it gets the same cookie (<a href="06-where-a-login-lives.html">Part 6</a>). If the second instance responds with status 401, which means "not logged in", the login lives in the memory of the first instance.</li>
+  <li><strong>The digest.</strong> Each instance prints a line in its terminal when it has sent the digest. Count those lines in one interval of the timer, which is 10 seconds by default. If there is one from each instance, each instance runs its own timer.</li>
+</ul>
+
+
+<h2>The idea: stateless instances</h2>
+<p>State is what a program remembers from one request to the next, such as the logins. An instance that keeps such state in its own memory is called stateful. A visitor's later request must then reach that same instance.</p>
+<p>An instance is <strong>stateless</strong> when it keeps nothing in its own memory that a later request needs. Then any instance can answer any request. An instance can be added when the crowd comes, and stopped when the crowd leaves, and no visitor notices.</p>
+<p>The state does not vanish. It moves out of the instances: to a place that all instances share, such as a database, or to the visitor's browser (<a href="07-a-login-that-survives-a-change-of-instance.html">Part 7</a>).</p>
+<p>The rule is well known. The Twelve-Factor App is a set of twelve rules for web apps that run on servers. Its sixth rule: "Twelve-factor processes are stateless and share-nothing" (<a href="https://12factor.net/processes">Processes</a>). A process there is an instance here. Share-nothing means that an instance shares no memory with another instance.</p>
+
+<h2>Traps</h2>
+<ul>
+  <li>If a team tests its app with one instance only, state in memory never shows. Every test passes, and the bug appears on the day that a second instance starts.</li>
+  <li>If an instance keeps a counter or a list in a field of a class, that is state in memory too. With three instances there are three counters, and each one counts only its own requests.</li>
+</ul>
+
+<dl class="terms">
+  <dt>Scale up (vertical scaling)</dt>
+  <dd>Running the app on a bigger machine.</dd>
+  <dt>Scale out (horizontal scaling)</dt>
+  <dd>Running more instances of the same app side by side, with one address in front of them.</dd>
+  <dt>Instance</dt>
+  <dd>One running app.
+    <span class="avoid">Also called: "copy" (the word of the NexEd pages), replica.</span></dd>
+  <dt>Stateless</dt>
+  <dd>An instance that keeps nothing in its own memory that a later request needs. Shared data lives in a database or another store.</dd>
+</dl>
+
+<details>
+  <summary>FAQ (2 questions)</summary>
+  <p><strong>Is Postgres stateless too?</strong> No, and it must not be: it is the place where the state lives. That is why a database is harder to scale out than an app (level 3).</p>
+  <p><strong>Do the later levels keep several instances?</strong> Yes, to the end. From level 5 on, the app is split into services, and each service runs as one or more instances. The rule stays the same: no instance keeps in its memory what a later request needs.</p>
+</details>
+
+<h2>Check yourself</h2>
+<div id="quiz"></div>
+<p>Primary source: <a href="https://12factor.net/processes">The Twelve-Factor App, VI. Processes</a>. It is one short page.</p>
+
+<hr>
+<footer class="lesson-footer">
+  <p>Previous: <a href="03-one-sale.html">One sale, all or nothing, with a transaction, a lock on the row and constraints</a>. Next: <a href="05-one-address-for-many-instances.html">One address for many instances, with a reverse proxy, load balancing and an API gateway</a>. <a href="index.html">All parts of level 1</a>.</p>
+</footer>
+</main>
+<script src="../assets/quiz.js"></script>
+<script>
+renderQuiz('quiz', [
+  {
+    q: 'An app checks whether a seat is free, and then reserves it. With how many instances can that go wrong?',
+    options: [
+      'With two or more instances, never fewer',
+      'With one: two requests at once suffice',
+      'With instances on two different machines only',
+    ],
+    correct: 1,
+    explain: 'A check that is followed by an action already goes wrong with one instance, when two requests come at the same moment. Of the three things that an instance keeps to itself, this is the one that needs no second instance. State in memory and timers go wrong only when a second instance starts.',
+  },
+  {
+    q: 'A team scales up: its one instance moves to a machine with twice the CPUs and twice the memory. Which risk is still there?',
+    options: [
+      'Two instances each keep their own logins',
+      'A timer fires once in every instance',
+      'The one machine stops, and everything stops',
+    ],
+    correct: 2,
+    explain: 'Scaling up gives more room, and the code does not change. But there is still one machine, and when it stops, everything stops. Logins and timers that exist once per instance are the problems of scaling out. With one instance, there is one memory and one timer.',
+  },
+  {
+    q: 'A team runs its app as five instances, and all five use one database. What limits how far this scaling out can go?',
+    options: [
+      'What the instances share: the one database',
+      'The biggest machine that can be had',
+      'The number of ports on one machine',
+    ],
+    correct: 0,
+    explain: 'Scaling out ends at what the instances share. Every instance sends its work to the same database, so the database becomes the limit. The biggest machine is where scaling up ends. And ports are no limit: the instances do not have to run on one machine.',
+  },
+  {
+    q: 'A web shop keeps each shopper\'s basket in a field of a Java class. The shop now runs as three instances. What does a shopper see?',
+    options: [
+      'Three baskets that all hold the same items',
+      'A basket that is empty on some requests',
+      'One basket, because all instances share their memory',
+    ],
+    correct: 1,
+    explain: 'A field of a class is state in the memory of one instance. The shopper\'s next request may reach another instance. That instance has a basket of its own for this shopper, and it is empty. Instances share nothing in memory. They share only what lies outside them, such as the database.',
+  },
+  {
+    q: 'A team runs all its tests against one instance of its app, and all of them pass. The app keeps its logins in memory. What happens on the day that a second instance starts?',
+    options: [
+      'Nothing: the tests have shown it works',
+      'The second instance copies the logins over',
+      'Visitors lose their login on some requests',
+    ],
+    correct: 2,
+    explain: 'With one instance, every request reaches the instance that has the logins, so every test passes. Tests on one instance prove nothing about state in memory. With a second instance, a visitor\'s next request may reach the instance that does not have the login. And instances do not copy anything from each other: they do not know each other.',
+  },
+  {
+    q: 'An app mails a report every night, on a timer in its own code. It now runs as four instances. How many reports go out each night?',
+    options: [
+      'One: the instances agree on who sends',
+      'Four: each instance has its own timer',
+      'One: only the first instance runs timers',
+    ],
+    correct: 1,
+    explain: 'What is inside an instance exists once per instance, and a timer is inside it. The instances do not know each other. So nothing makes them agree, and no instance knows that it was started first. Each of the four instances sends the report.',
+  },
+  {
+    q: 'What makes an instance stateless?',
+    options: [
+      'It keeps nothing that a later request needs',
+      'It uses no database, and no other store',
+      'It answers every request within the same time',
+    ],
+    correct: 0,
+    explain: 'A stateless instance keeps nothing in its own memory that a later request needs, so any instance can answer any request. The state does not vanish: it moves to a place outside the instances, such as a database. So a stateless instance usually does use a database.',
+  },
+  {
+    q: 'A team needs a bit more room for its app, which keeps the logins in its memory. Which way needs no change in the code?',
+    options: [
+      'Scaling out, to three equal instances',
+      'Both: neither one touches the code',
+      'Scaling up, to a bigger machine',
+    ],
+    correct: 2,
+    explain: 'Scaling up changes the machine, and nothing in the code. Scaling out only works if the app works as several instances. An app with the logins in its memory does not: a visitor would lose the login on another instance.',
+  },
+  {
+    q: 'A visitor logs in on one instance of an app. The same browser then calls a second instance of that app, which responds with status 401. What does that show?',
+    options: [
+      'The login lives in the first instance\'s memory',
+      'The cookie was lost between the two calls',
+      'The second instance has not fully started yet',
+    ],
+    correct: 0,
+    explain: 'Status 401 means "not logged in". The browser sent the same cookie to both instances. But the login itself sits in the memory of the first instance, and the second instance has never seen it. That is state in memory. An instance that has not started yet gives no response at all.',
+  },
+]);
+</script>
+</body>
+</html>

@@ -1,0 +1,237 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Where a login lives, with cookies, browser storage and sessions: Two of Everything, level 1</title>
+<link rel="stylesheet" href="../assets/style.css">
+<link rel="stylesheet" href="../assets/diagrams.css">
+</head>
+<body>
+<main>
+<header class="lesson-header">
+  <p class="kicker">Level 1, Two of Everything &middot; part 6 of 9 &middot; about 15 minutes</p>
+  <h1>Where a login lives, with cookies, browser storage and sessions</h1>
+</header>
+<p class="steps" data-steps="2 6">You need this for: steps 2 and 6 of level 1.</p>
+
+
+<h2>The problem: HTTP forgets</h2>
+<p>Anna logs in to Ticket Drop, and a minute later she clicks a seat. Those are two separate HTTP requests. HTTP itself keeps nothing between them: the second request does not say who sent the first. Still, the app must know that the click comes from Anna.</p>
+<p>So the browser must send something with every request, and the server must remember whom that something stands for.</p>
+
+<h2>Where a browser keeps data</h2>
+<p>A browser has three common places for the data of a web app: a cookie, Session Storage and Local Storage. They differ in one thing above all: does the browser send the data to the server by itself?</p>
+<div class="table-scroll">
+<table>
+  <tr><th></th><th>Cookie</th><th>Session Storage</th><th>Local Storage</th></tr>
+  <tr><td>Is it sent to the server?</td><td>Yes, by the browser itself, with every request to that host</td><td>Never</td><td>Never</td></tr>
+  <tr><td>How long does it live?</td><td>Until the browser closes (some browsers keep it when they restore their tabs), or until a date that the server sets</td><td>Until the tab closes</td><td>Until somebody deletes it</td></tr>
+  <tr><td>How much does it hold?</td><td>About 4 KiB for each cookie</td><td>About 5 MiB</td><td>About 5 MiB</td></tr>
+  <tr><td>Who can read it?</td><td>The server. JavaScript too, unless the cookie is marked <code>HttpOnly</code></td><td>Any JavaScript of the page</td><td>Any JavaScript of the page</td></tr>
+</table>
+</div>
+<p>The rows come from MDN, Mozilla's documentation of the web (<a href="https://developer.mozilla.org/en-US/docs/Web/HTTP/Guides/Cookies">Cookies</a>, <a href="https://developer.mozilla.org/en-US/docs/Web/API/Window/sessionStorage">sessionStorage</a>, <a href="https://developer.mozilla.org/en-US/docs/Web/API/Window/localStorage">localStorage</a>, and for the 5 MiB <a href="https://developer.mozilla.org/en-US/docs/Web/API/Storage_API/Storage_quotas_and_eviction_criteria">Storage quotas and eviction criteria</a>).</p>
+<p>Only a cookie travels by itself. That is why a login usually rides on a cookie.</p>
+<p>Mind the two meanings of the word "session". <strong>Session Storage</strong> is a place in the browser, kept for one tab. A session, in the next section, is data on the server.</p>
+
+<h2>The idea: a session</h2>
+<p>A <strong>session</strong> is what the server remembers about one visitor between requests. It has two halves:</p>
+<ul>
+  <li>The data stays in the app. For example: "this visitor is Anna".</li>
+  <li>The browser gets only an id for that data, a long random value, in a <strong>cookie</strong>.</li>
+</ul>
+<figure class="diagram">
+<svg viewBox="0 0 640 230" role="img" aria-labelledby="d13-title">
+  <title id="d13-title">Anna's browser logs in. The app stores user = Anna in a session with the id 8F2A, and sends back a cookie with only that id. The browser sends the cookie with the next request, a hold of seat A1. The app looks up 8F2A and finds Anna.</title>
+  <defs>
+    <marker id="d13-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" class="dg-arrow" />
+    </marker>
+  </defs>
+  <rect x="20" y="14" width="200" height="62" rx="4" class="dg-box" />
+  <text x="120" y="38" text-anchor="middle" class="dg-label">Anna's browser</text>
+  <text x="120" y="60" text-anchor="middle" class="dg-mono">cookie: JSESSIONID=8F2A</text>
+  <rect x="420" y="14" width="200" height="62" rx="4" class="dg-core" />
+  <text x="520" y="38" text-anchor="middle" class="dg-label">The app, in its memory</text>
+  <text x="520" y="60" text-anchor="middle" class="dg-mono">8F2A: user = Anna</text>
+  <line x1="120" y1="76" x2="120" y2="196" class="dg-lifeline" />
+  <line x1="520" y1="76" x2="520" y2="196" class="dg-lifeline" />
+
+  <path d="M 120 112 L 518 112" class="dg-line" marker-end="url(#d13-arrow)" />
+  <text x="320" y="105" text-anchor="middle" class="dg-text">1. log in as Anna</text>
+  <path d="M 520 146 L 122 146" class="dg-line dg-dashed" marker-end="url(#d13-arrow)" />
+  <text x="320" y="139" text-anchor="middle" class="dg-text">2. a cookie with only the id 8F2A</text>
+  <path d="M 120 180 L 518 180" class="dg-line" marker-end="url(#d13-arrow)" />
+  <text x="320" y="173" text-anchor="middle" class="dg-text">3. hold seat A1, with the cookie</text>
+  <text x="320" y="218" text-anchor="middle" class="dg-muted">The app looks up 8F2A in its memory, and finds Anna.</text>
+</svg>
+<figcaption>Anna logs in. The app stores "user = Anna" in a session, and sends the browser only the session's id, in a cookie. The browser sends that cookie with every later request. The app looks the id up, and knows that the request comes from Anna.</figcaption>
+</figure>
+<p>In Java, the session is an object of the type <code>HttpSession</code>. Spring hands the session to a controller method that takes a parameter of that type, here named <code>session</code>. This is how Ticket Drop's app uses it:</p>
+<pre><code><span class="cm">// at the login</span>
+<mark>session.setAttribute("user", name);</mark>
+
+<span class="cm">// at every later request, for example a hold</span>
+String user = (String) <mark>session.getAttribute("user")</mark>;
+if (user == null) {
+    <span class="cm">// ... respond with 401: log in first</span>
+}</code></pre>
+<ul>
+  <li><code>setAttribute("user", name)</code>: stores the visitor's name in this visitor's session, under the key <code>user</code>.</li>
+  <li><code>getAttribute("user")</code>: reads the name back. If there is none, the visitor has not logged in, and the app responds with status 401.</li>
+</ul>
+<p>The cookie that holds the session's id is named <code>JSESSIONID</code>. Tomcat, the web server inside a usual Spring Boot app, marks it <code>HttpOnly</code>, so JavaScript in the page cannot read it. That is Tomcat's setting <a href="https://tomcat.apache.org/tomcat-11.0-doc/config/context.html"><code>useHttpOnly</code></a>, which is true by default. In a PHP app, that cookie is named <code>PHPSESSID</code> by default.</p>
+
+<h2>When a session starts, and how it ends</h2>
+<ul>
+  <li><p><strong>It starts when the app first asks for one</strong>, not at the login. In Spring, a controller method that takes an <code>HttpSession</code> as a parameter asks for one. If the request brings no session id, or an id that this instance does not know, a new session is made.</p>
+  <p>Ticket Drop's page asks the app "who am I?" as soon as it loads, and the method behind that question takes a session. So every visitor has a session before any login. The login only puts a name into it.</p></li>
+  <li><strong>It ends after a time without requests.</strong> Spring Boot's default is 30 minutes (its setting <code>server.servlet.session.timeout</code>, in <a href="https://docs.spring.io/spring-boot/appendix/application-properties/index.html">Spring Boot's list of settings</a>, version 4.0, read in November 2026).</li>
+  <li><strong>Sessions that have ended must be deleted</strong>, or they pile up. Something has to do that: the server itself, or a job that cleans up.</li>
+  <li><strong>It is lost when its home is gone.</strong> By default, a session lives in the memory of the instance that made it. An instance is one running app. When that instance stops, all its sessions are gone.</li>
+</ul>
+<p>That last point leads to the next part. A session in the memory of one instance is state in memory: data that only that instance has. With a second instance behind the same address, Anna's next request may reach the other instance. That instance has no session under her id, so to that instance she is not logged in (<a href="07-a-login-that-survives-a-change-of-instance.html">Part 7</a>).</p>
+
+<h2>Traps</h2>
+<ul>
+  <li>If a session id, or a token that the app gives at the login, is kept in Local Storage, any JavaScript in the page can read it. That includes a script that an attacker got into the page. A cookie marked <code>HttpOnly</code> is out of JavaScript's reach (<a href="https://cheatsheetseries.owasp.org/cheatsheets/HTML5_Security_Cheat_Sheet.html">OWASP</a>).</li>
+  <li><p>If two apps run under one host name on two ports, they share their cookies. In the words of the cookie standard: "cookies for a given host are shared across all the ports on that host" (<a href="https://www.rfc-editor.org/rfc/rfc6265">RFC 6265</a>).</p>
+  <p>Say instances run on the ports 3000 and 3001, with a browser tab for each. Both instances name their cookie <code>JSESSIONID</code>. The tab on port 3001 sends the <code>JSESSIONID</code> that the browser got from port 3000, and its instance does not know that id. So that instance makes a new session, and sends a new <code>JSESSIONID</code>, which replaces the one from port 3000.</p>
+  <p>The tab on port 3000 then sends an id that its own instance does not know, and that instance treats the visitor as not logged in.</p></li>
+</ul>
+
+<dl class="terms">
+  <dt>Session</dt>
+  <dd>What the server remembers about one visitor between requests. The data stays on the server, and the browser holds only the session's id, in a cookie.</dd>
+  <dt>Cookie</dt>
+  <dd>A small piece of data that a server gives to a browser. The browser sends it back with every request to that host, by itself.</dd>
+  <dt>Session Storage and Local Storage</dt>
+  <dd>Two places in the browser that only JavaScript in the page reads and writes. The browser never sends them. Session Storage lives as long as its tab, Local Storage until somebody deletes it.</dd>
+</dl>
+
+<details>
+  <summary>FAQ (3 questions)</summary>
+  <p><strong>Why not keep the login in Session Storage or Local Storage?</strong> The browser never sends those by itself. JavaScript would have to read the value and add it to each request. And any other script in the page could read it too.</p>
+  <p><strong>Where does PHP keep a session?</strong> In the same two halves. The browser gets the cookie <code>PHPSESSID</code>. The data stays on the server, by default in files (<a href="https://www.php.net/manual/en/session.configuration.php">PHP manual</a>). A file on one server is like the memory of one instance: a second server does not have it.</p>
+  <p><strong>Must the session's data leave the memory of the instance?</strong> Not with every way. <a href="07-a-login-that-survives-a-change-of-instance.html">Part 7</a> shows three ways to make a login survive a change of instance.</p>
+  <p>With sticky sessions, the gateway sends each visitor to the same instance every time, so the data stays in the memory of that instance. With a shared session store, it moves to a store that every instance can reach. With a signed cookie, the browser holds it.</p>
+  <p>With the first two ways, the browser still keeps a cookie with only the session's id. A shared session store is often built with the library Spring Session. Spring Session names its cookie <code>SESSION</code> by default, not <code>JSESSIONID</code>: that name stands in its class <code>DefaultCookieSerializer</code> (Spring Session 4.0, read in December 2026).</p>
+</details>
+
+<h2>Check yourself</h2>
+<div id="quiz"></div>
+<p>Primary source: <a href="https://developer.mozilla.org/en-US/docs/Web/HTTP/Guides/Cookies">MDN, Using HTTP cookies</a>. Read the start, and the part on the lifetime of a cookie.</p>
+
+<hr>
+<footer class="lesson-footer">
+  <p>Previous: <a href="05-one-address-for-many-instances.html">One address for many instances, with a reverse proxy, load balancing and an API gateway</a>. Next: <a href="07-a-login-that-survives-a-change-of-instance.html">A login that survives a change of instance, with sticky sessions, a shared session store or a signed cookie</a>. <a href="index.html">All parts of level 1</a>.</p>
+</footer>
+</main>
+<script src="../assets/quiz.js"></script>
+<script>
+renderQuiz('quiz', [
+  {
+    q: 'Anna is logged in. What does her browser hold?',
+    options: [
+      'A cookie with only a session id',
+      'A cookie with her name and password',
+      'Her name, kept in the Local Storage',
+    ],
+    correct: 0,
+    explain: 'The data of the session stays on the server. The browser gets only the id of the session, in a cookie, and sends it back with every request. A name in the Local Storage would not reach the server at all: the browser never sends Local Storage by itself.',
+  },
+  {
+    q: 'A visitor opens Ticket Drop and never logs in. Is there a session for this visitor?',
+    options: [
+      'Yes: each request starts a new one',
+      'Yes: the page load asked for one',
+      'No: a session starts at the login',
+    ],
+    correct: 1,
+    explain: 'A session starts when the app first asks for one. The page asks "who am I?" when it loads, and the method behind that takes a session. The login only puts a name into it. And a new session is made only if the request brings none: the later requests bring the cookie, and get the same session.',
+  },
+  {
+    q: 'The time limit of a session has passed. What must still happen to the data of that session?',
+    options: [
+      'The browser deletes it with the cookie',
+      'Nothing: an ended session takes no room',
+      'Something on the server must delete it',
+    ],
+    correct: 2,
+    explain: 'A session that has ended is still data in the place that keeps the sessions. The server itself, or a job that cleans up, must delete it. If nothing does, the ended sessions pile up. The browser cannot do it: it holds only the cookie with the id, and the data is on the server.',
+  },
+  {
+    q: 'In an app that keeps its logins in sessions, a request reaches a method that needs a login. How does the method know who sent the request?',
+    options: [
+      'It reads the name from the cookie',
+      'It reads the name from the session',
+      'It asks the browser for the name',
+    ],
+    correct: 1,
+    explain: 'The cookie brings only the id of the session. With that id, the server finds the session, and the method reads the name that the login stored there. If the session holds no name, the visitor has not logged in, and the app responds with status 401. A server cannot ask a browser anything: it sees only what a request brings.',
+  },
+  {
+    q: 'A login token is kept in Local Storage. An attacker gets a script into the page. What can that script do?',
+    options: [
+      'Read the token, like any script there',
+      'Read it only if HttpOnly is off',
+      'Nothing: a token in storage is encrypted',
+    ],
+    correct: 0,
+    explain: 'Any JavaScript that runs in the page can read Local Storage. That includes a script that an attacker got into the page. Nothing in the storage is encrypted. And HttpOnly is a mark on a cookie: Local Storage has no such mark. A cookie marked HttpOnly is out of JavaScript\'s reach.',
+  },
+  {
+    q: 'A colleague says: "The session is gone when the tab closes." Which meaning of the word "session" fits that sentence?',
+    options: [
+      'The session: data that the server keeps',
+      'Session Storage: data in one browser tab',
+      'The session cookie: it dies with tabs',
+    ],
+    correct: 1,
+    explain: 'Session Storage is a place in the browser, and it lives as long as its tab. A session is data on the server about one visitor. It does not end when a tab closes: it ends after a time without requests. And the cookie with the session\'s id lives until the browser closes, or until a date that the server sets.',
+  },
+  {
+    q: 'A visitor logs in and then leaves, without logging out. What ends that session on the server?',
+    options: [
+      'The browser, when its last tab closes',
+      'Nothing: it stays until the server restarts',
+      'A time limit without any new request',
+    ],
+    correct: 2,
+    explain: 'A session ends after a time without requests: 30 minutes by default in Spring Boot. The server does not hear that a tab or a browser closed. And sessions that have ended must be deleted, by the server itself or by a job that cleans up. If nothing deletes them, they pile up.',
+  },
+  {
+    q: 'A Spring Boot app keeps its sessions as it does by default. Its one instance restarts. What happens to the visitors who were logged in?',
+    options: [
+      'They must log in again: sessions are gone',
+      'They wait, and are logged in again afterwards',
+      'Nothing: their cookies still hold the login data',
+    ],
+    correct: 0,
+    explain: 'By default, a session lives in the memory of the instance that made it. The cookie holds only the id of the session, and a restart empties the memory. So the id in the cookie now points to nothing, and the visitors must log in again.',
+  },
+  {
+    q: 'Two instances of one app run on one host name, on the ports 3000 and 3001. A browser has a tab for each. What happens to the two session cookies?',
+    options: [
+      'Each port keeps its very own cookie',
+      'The newer one replaces the older one',
+      'The browser refuses the second of them',
+    ],
+    correct: 1,
+    explain: 'In the words of the cookie standard, "cookies for a given host are shared across all the ports on that host". Both instances give their session cookie the same name, so the cookie of one replaces the cookie of the other. A login in one tab then ends the login in the other tab.',
+  },
+  {
+    q: 'An app wants a value to reach the server with every request, without any JavaScript. Where in the browser must that value be kept?',
+    options: [
+      'In Session Storage',
+      'In a cookie',
+      'In Local Storage',
+    ],
+    correct: 1,
+    explain: 'Only a cookie travels by itself: the browser sends it with every request to its host. Session Storage and Local Storage are places that only JavaScript in the page reads and writes. The browser never sends them.',
+  },
+]);
+</script>
+</body>
+</html>

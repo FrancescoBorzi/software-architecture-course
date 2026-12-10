@@ -1,0 +1,326 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Prometheus and Grafana, fetch, store and draw: Why Is It Slow?, level 2</title>
+<link rel="stylesheet" href="../assets/style.css">
+<link rel="stylesheet" href="../assets/diagrams.css">
+</head>
+<body>
+<main>
+<header class="lesson-header">
+  <p class="kicker">Level 2, Why Is It Slow? &middot; part 4 of 10 &middot; about 19 minutes</p>
+  <h1>Prometheus and Grafana, fetch, store and draw</h1>
+</header>
+<p class="steps" data-steps="1">You need this for: step 1 of level 2.</p>
+
+
+<h2>The problem: each app knows only its current counts</h2>
+<p>Say each instance of Ticket Drop's app, and the gateway, shows its metrics at a URL (<a href="01-metrics.html">Part 1</a>). Metrics are the numbers that an app keeps about its own work. An app keeps only its current counts, in its memory. It cannot say what its counts were a minute ago.</p>
+<p>And there are four apps: three instances and the gateway. During a rush, nobody can read four pages of numbers by hand, again and again.</p>
+
+<h2>The idea: one tool fetches and keeps, another one draws</h2>
+<figure class="diagram">
+<svg viewBox="0 0 640 262" role="img" aria-labelledby="d4-title">
+  <title id="d4-title">A visitor's request reaches an instance of the app, or the gateway. Inside it, Micrometer counts and times the request, and the URL /actuator/prometheus shows the metrics as text. In Docker, Prometheus on port 9090 fetches that URL on a timer and stores the metrics with their time. Grafana on port 3030 asks Prometheus and draws the graphs. Micrometer was there before this level. The URL, Prometheus and Grafana are new in this level.</title>
+  <defs>
+    <marker id="d4-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" class="dg-arrow" />
+    </marker>
+  </defs>
+  <text x="81" y="20" text-anchor="middle" class="dg-muted">a visitor's request</text>
+
+  <rect x="10" y="40" width="310" height="120" rx="4" class="dg-soft" />
+  <text x="308" y="60" text-anchor="end" class="dg-muted">each instance, and the gateway</text>
+  <path d="M 81 26 L 81 78" class="dg-line" marker-end="url(#d4-arrow)" />
+  <rect x="22" y="80" width="118" height="60" rx="4" class="dg-box" />
+  <text x="81" y="105" text-anchor="middle" class="dg-label">Micrometer</text>
+  <text x="81" y="124" text-anchor="middle" class="dg-muted">counts and times</text>
+  <path d="M 140 110 L 154 110" class="dg-line" marker-end="url(#d4-arrow)" />
+  <rect x="156" y="80" width="152" height="60" rx="4" class="dg-core" />
+  <text x="232" y="105" text-anchor="middle" class="dg-mono">/actuator/prometheus</text>
+  <text x="232" y="124" text-anchor="middle" class="dg-muted">the metrics as text</text>
+
+  <path d="M 392 100 L 310 100" class="dg-line" marker-end="url(#d4-arrow)" />
+  <text x="345" y="93" text-anchor="middle" class="dg-muted">fetches</text>
+  <path d="M 308 124 L 390 124" class="dg-line" marker-end="url(#d4-arrow)" />
+  <text x="345" y="141" text-anchor="middle" class="dg-muted">responds</text>
+
+  <rect x="370" y="40" width="260" height="212" rx="4" class="dg-soft" />
+  <text x="618" y="60" text-anchor="end" class="dg-muted">Docker</text>
+  <rect x="392" y="72" width="220" height="76" rx="4" class="dg-core" />
+  <text x="502" y="96" text-anchor="middle" class="dg-label">Prometheus :9090</text>
+  <text x="502" y="115" text-anchor="middle" class="dg-muted">fetches on a timer</text>
+  <text x="502" y="133" text-anchor="middle" class="dg-muted">stores each number with its time</text>
+
+  <path d="M 502 186 L 502 150" class="dg-line" marker-end="url(#d4-arrow)" />
+  <text x="512" y="173" class="dg-muted">asks</text>
+  <rect x="392" y="188" width="220" height="52" rx="4" class="dg-core" />
+  <text x="502" y="210" text-anchor="middle" class="dg-label">Grafana :3030</text>
+  <text x="502" y="229" text-anchor="middle" class="dg-muted">draws the graphs</text>
+
+  <rect x="22" y="196" width="16" height="12" rx="2" class="dg-core" />
+  <text x="46" y="206" class="dg-muted">new in this level</text>
+  <rect x="22" y="222" width="16" height="12" rx="2" class="dg-box" />
+  <text x="46" y="232" class="dg-muted">there before this level</text>
+</svg>
+<figcaption>A visitor's request reaches an instance or the gateway. Micrometer, the library that counts inside a Spring Boot app (<a href="01-metrics.html">Part 1</a>), counts and times it. The app shows its metrics as text at the URL <code>/actuator/prometheus</code>. Prometheus fetches that URL on a timer and stores each number with its time. Grafana asks Prometheus for the numbers and draws them.</figcaption>
+</figure>
+<ul>
+  <li><p><strong>Prometheus</strong> is a public open-source monitoring server. On a timer, it fetches the metrics URL of each app on its list. How often it fetches is a setting (below). It stores every number with its time, in its own database on its disk (<a href="https://prometheus.io/docs/introduction/overview/">Prometheus, Overview</a>).</p>
+  <p>So Prometheus can say what a counter was a minute ago, and how fast it grew since. By default it keeps its numbers for 15 days (<a href="https://prometheus.io/docs/prometheus/latest/storage/">Prometheus, Storage</a>).</p></li>
+  <li><strong>Grafana</strong> is a public open-source tool that draws graphs. Its docs: "Grafana queries data sources to retrieve the stored data (for example, metrics, logs, traces, and profiles) that it then visualizes" (<a href="https://grafana.com/docs/grafana/latest/datasources/">Grafana, Data sources</a>). So Grafana asks another tool for the metrics each time, here Prometheus, and draws what comes back. <a href="07-a-dashboard-from-files.html">Part 7</a> is about its dashboard.</li>
+</ul>
+<p>In Ticket Drop, Prometheus and Grafana both run in Docker containers on the developer's laptop. Ticket Drop's launcher, <code>./run-infra</code>, is the program that starts its containers, and it can start both. Its switches are in the file <code>infra.properties</code>, at the root of the repo. Before this level, the switch for both is off. The level's NexEd page says how to switch them on: "Set <code>monitoring=true</code> in <code>infra.properties</code> and the launcher starts Prometheus (port 9090) and Grafana (port 3030) in Docker."</p>
+<p>So Prometheus has a web page of its own at port 9090, and Grafana has one at port 3030.</p>
+
+<h2>How it works: Prometheus fetches, the apps only respond</h2>
+<p>The apps send nothing. On a timer, Prometheus calls <code>GET /actuator/prometheus</code> on each address in its list. Fetching metrics this way is called <strong>scraping</strong>. Each address is a <strong>target</strong>, and a named group of targets is a <strong>job</strong>.</p>
+<figure class="diagram">
+<svg viewBox="0 0 640 240" role="img" aria-labelledby="d5-title">
+  <title id="d5-title">Prometheus runs in Docker on port 9090. On a timer it sends GET /actuator/prometheus to four addresses on the laptop: the gateway on port 8080 and instances 1, 2 and 3 on ports 3000, 3001 and 3002. From inside Docker the laptop is called host.docker.internal.</title>
+  <defs>
+    <marker id="d5-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" class="dg-arrow" />
+    </marker>
+  </defs>
+  <rect x="10" y="14" width="220" height="190" rx="4" class="dg-soft" />
+  <text x="24" y="36" class="dg-muted">Docker</text>
+  <rect x="40" y="80" width="160" height="60" rx="4" class="dg-core" />
+  <text x="120" y="105" text-anchor="middle" class="dg-label">Prometheus :9090</text>
+  <text x="120" y="124" text-anchor="middle" class="dg-muted">on a timer</text>
+
+  <text x="322" y="24" text-anchor="middle" class="dg-mono">GET /actuator/prometheus</text>
+  <path d="M 200 96 L 438 40" class="dg-line" marker-end="url(#d5-arrow)" />
+  <path d="M 200 106 L 438 92" class="dg-line" marker-end="url(#d5-arrow)" />
+  <path d="M 200 116 L 438 142" class="dg-line" marker-end="url(#d5-arrow)" />
+  <path d="M 200 126 L 438 192" class="dg-line" marker-end="url(#d5-arrow)" />
+
+  <rect x="440" y="20" width="180" height="36" rx="4" class="dg-box" />
+  <text x="530" y="43" text-anchor="middle" class="dg-text">gateway :8080</text>
+  <rect x="440" y="72" width="180" height="36" rx="4" class="dg-box" />
+  <text x="530" y="95" text-anchor="middle" class="dg-text">instance 1 :3000</text>
+  <rect x="440" y="124" width="180" height="36" rx="4" class="dg-box" />
+  <text x="530" y="147" text-anchor="middle" class="dg-text">instance 2 :3001</text>
+  <rect x="440" y="176" width="180" height="36" rx="4" class="dg-box" />
+  <text x="530" y="199" text-anchor="middle" class="dg-text">instance 3 :3002</text>
+
+  <text x="320" y="232" text-anchor="middle" class="dg-muted">From inside Docker, the laptop is called host.docker.internal</text>
+</svg>
+<figcaption>On a timer, Prometheus sends the same request, <code>GET /actuator/prometheus</code>, to four addresses on the laptop. They are the gateway on port 8080, and the three instances on ports 3000, 3001 and 3002. All four only respond.</figcaption>
+</figure>
+<p>This way of collecting metrics is called the <strong>pull model</strong>. The tool that collects the metrics asks, and the apps only respond.</p>
+<p>Prometheus reads its list of addresses from a settings file in the repo, <code>monitoring/prometheus.yml</code>. The level's NexEd page names that file. The file answers three questions.</p>
+<ul>
+  <li><p><strong>How often?</strong> The setting <code>scrape_interval</code>. Prometheus's own default is once a minute. Once a minute would give only one point on the graph for a load test of one minute.</p>
+  <p>A shorter interval, of some seconds, gives a finer graph. Its price: Prometheus fetches more often and has more numbers to store. The interval is yours to choose.</p></li>
+  <li><strong>At which path?</strong> The setting <code>metrics_path</code>. Prometheus's own default is <code>/metrics</code>. A Spring Boot app shows its metrics at <code>/actuator/prometheus</code> (<a href="01-metrics.html">Part 1</a>).</li>
+  <li><strong>From which addresses?</strong> The setting <code>targets</code>: the host and the port of each app, such as <code>host.docker.internal:3000</code>.</li>
+</ul>
+<p>The file also puts the targets into jobs, and gives each job a name. Prometheus's docs say which targets belong together: "A collection of instances with the same purpose, a process replicated for scalability or reliability for example, is called a job" (<a href="https://prometheus.io/docs/concepts/jobs_instances/">Prometheus, Jobs and instances</a>). The name of a job is yours to choose. Prometheus stores it with every number (<a href="05-a-metric-line-and-promql.html">Part 5</a>).</p>
+<p>The file lives in the repo, next to the code. Settings that live in a file in the repo, and not in a tool's web page, are called configuration as code. The level's NexEd page gives the reason: "so that nothing is clicked together by hand". The file is reviewed like code, and it is the same on every laptop.</p>
+
+<h2>Reaching the laptop from a container</h2>
+<p>Prometheus runs in a Docker container. Inside a container, <code>localhost</code> is the container itself, not the laptop. The instances and the gateway run on the laptop, outside Docker.</p>
+<p>So the list names them by another host name, <code>host.docker.internal</code>. From inside a Docker container, that name means the laptop.</p>
+
+<h2>The choice: pull or push</h2>
+<div class="table-scroll">
+<table>
+  <tr><th>The way</th><th>Who must know whose address</th><th>When an app dies</th><th>Tools that work this way</th></tr>
+  <tr><td>Pull: the collecting tool fetches</td><td>The tool must know the address of every app</td><td>The tool sees it at its next fetch: the target shows as down</td><td>Prometheus</td></tr>
+  <tr><td>Push: each app sends its metrics to the collecting tool</td><td>Every app must know the address of the tool</td><td>Its numbers just stop coming. An app that has nothing to send looks the same, so it is harder to tell a dead app from a quiet one</td><td>Datadog, Azure Monitor, Amazon CloudWatch</td></tr>
+</table>
+</div>
+<p>Prometheus's own FAQ counts this among the advantages of pull: "You can more easily and reliably tell if a target is down" (<a href="https://prometheus.io/docs/introduction/faq/">Prometheus, FAQ</a>).</p>
+<p>Pull has a price when the list of addresses is fixed. If a fourth instance starts, it is not measured until somebody adds its address to the file. Prometheus can also find its targets by itself, through "service discovery" (<a href="https://prometheus.io/docs/prometheus/latest/configuration/configuration/">Prometheus, Configuration</a>). It then asks a system that knows which apps run, such as a service registry (the FAQ below).</p>
+
+
+<h2>Other tools for the same jobs</h2>
+<div class="table-scroll">
+<table>
+  <tr><th>Tool</th><th>What it is</th><th>Next to Prometheus and Grafana</th></tr>
+  <tr><td>Datadog</td><td>A paid monitoring service</td><td>It stores and draws, so it does both jobs. A program on your servers sends it the numbers: push</td></tr>
+  <tr><td>Azure Monitor, Amazon CloudWatch</td><td>The monitoring services of Microsoft's and Amazon's clouds</td><td>They store and draw too. The apps send them their numbers: push</td></tr>
+  <tr><td>OpenTelemetry</td><td>A standard, with libraries, for producing and sending metrics, logs and traces</td><td>It does Micrometer's job, the counting, and the sending. It stores and draws nothing: it "is not an observability backend itself"</td></tr>
+</table>
+</div>
+<p>Micrometer is the library that counts inside a Spring Boot app (<a href="01-metrics.html">Part 1</a>). The quote is from <a href="https://opentelemetry.io/docs/what-is-opentelemetry/">OpenTelemetry's own site</a>.</p>
+
+<h2>Traps</h2>
+<ul>
+  <li>If an app is left off Prometheus's list of addresses, nothing warns about it. Prometheus's web page, at port 9090, has a list of its targets, and shows each of them as up or down. It shows only the targets on the list. Each of them shows as up, so the page looks complete. For example, if the list holds only the three instances, no graph can show what the gateway measures.</li>
+  <li>If an address in the list says <code>localhost</code>, Prometheus in its container calls its own container. No instance runs there, so the fetch fails. Prometheus shows a target as up only while it is "reachable" (Prometheus, Jobs and instances), so this target shows as down.</li>
+  <li>If <code>scrape_interval</code> stays at Prometheus's default of one minute, a load test of one minute leaves one point on each graph.</li>
+  <li><p>If a developer stops Ticket Drop's launcher, Prometheus's numbers are probably gone. When the launcher stops, it prints: "Stopping: the database and everything in it is removed." Its code stops Prometheus's container with the same call as the database's container. So Prometheus's container is probably removed as well, and Prometheus keeps its numbers inside its container.</p>
+  <p>So before you stop the launcher, save what you need from a run: a picture of the graphs, and the numbers that the load test printed.</p></li>
+</ul>
+
+<dl class="terms">
+  <dt>Prometheus</dt>
+  <dd>A monitoring server. On a timer it fetches (scrapes) the metrics from every app on its list, and stores them with the time in its own database.</dd>
+  <dt>Grafana</dt>
+  <dd>A tool that draws graphs on dashboards. It asks another tool for the numbers, here Prometheus.</dd>
+  <dt>Scraping (pull model)</dt>
+  <dd>Prometheus fetches the metrics from an app's URL on a timer. The collecting tool asks, the app only responds. The other way round is push: each app sends its metrics out.</dd>
+  <dt>Target and job</dt>
+  <dd>A target is one address that Prometheus fetches from. A job is a named group of targets.</dd>
+</dl>
+
+
+
+<details>
+  <summary>FAQ (2 questions)</summary>
+  <p><strong>Does Prometheus also measure the database?</strong> Not by itself. Prometheus fetches from a metrics URL. For a system that has no such URL, a small helper program, called an exporter, can ask the system for its numbers and show them at a URL. Prometheus's docs list one for PostgreSQL (<a href="https://prometheus.io/docs/instrumenting/exporters/">Prometheus, Exporters</a>).</p>
+  <p>Ticket Drop's launcher starts no exporter. So no graph looks inside Postgres, and in <a href="08-finding-the-bottleneck.html">Part 8</a> the search with the graphs stops there.</p>
+  <p><strong>Does a fixed list of addresses still work in the later levels?</strong> It gets harder to keep. From level 5, each app registers itself with a service registry when it starts. A service registry is a server that keeps the address of every running app. Prometheus can ask such a registry which apps are there: that is the service discovery from above.</p>
+  <p>At level 13, the apps run in Kubernetes, a system that runs containers. There the apps come and go, so a list that is typed by hand could not keep up.</p>
+</details>
+
+<h2>Check yourself</h2>
+<div id="quiz"></div>
+<p>Primary source: <a href="https://prometheus.io/docs/introduction/overview/">Prometheus, Overview</a>. Read "Features" and "Architecture".</p>
+
+<hr>
+<footer class="lesson-footer">
+  <p>Previous: <a href="03-percentiles-and-buckets.html">Percentiles and buckets, latency without the average</a>. Next: <a href="05-a-metric-line-and-promql.html">A metric line and PromQL, asking Prometheus a question</a>. <a href="index.html">All parts of level 2</a>.</p>
+</footer>
+</main>
+<script src="../assets/quiz.js"></script>
+<script>
+renderQuiz('quiz', [
+  {
+    q: 'At 10:06, a team wants to know how many requests an app had handled at 10:05. The app itself cannot say. Why not?',
+    options: [
+      'An app keeps only its current counts',
+      'An app deletes its counts every minute',
+      'An app hands its counts to Prometheus',
+    ],
+    correct: 0,
+    explain: 'An app keeps its current counts in its memory, and nothing about the past. It deletes nothing, and it hands nothing over: in the pull model it only responds, and its counts stay where they are. A tool that fetches the counts on a timer and stores each number with its time can answer the question: that is the job of Prometheus.',
+  },
+  {
+    q: 'The container of Grafana is removed and started again. What happened to the metrics of the last hour?',
+    options: [
+      'They are gone: Grafana had stored them all',
+      'They are in the apps, which resend them',
+      'They are still in Prometheus, which stores them',
+    ],
+    correct: 2,
+    explain: 'Grafana only draws. It asks Prometheus for the numbers each time. Prometheus fetches the metrics and stores them in its own database. The apps resend nothing: in the pull model they only respond.',
+  },
+  {
+    q: 'Prometheus\'s list holds the three instances of a shop. For a sale, a fourth instance starts on a new port, and the gateway sends it requests. What do the graphs show of the fourth instance?',
+    options: [
+      'Its numbers, from the very first request it gets',
+      'Nothing, until its address is put on the list',
+      'Its numbers, which the gateway passes on to Prometheus',
+    ],
+    correct: 1,
+    explain: 'In the pull model, Prometheus fetches only from the addresses on its list. With a fixed list, a new instance is not measured until somebody adds its address: that is the price of a fixed list. The gateway passes requests on, not metrics. With service discovery, Prometheus asks another system which apps are there.',
+  },
+  {
+    q: 'Prometheus runs in a Docker container, and its list says localhost:3000. What does it call?',
+    options: [
+      'The instance on port 3000 of the laptop',
+      'The gateway, which then passes the call on',
+      'Its own container, where no instance is running',
+    ],
+    correct: 2,
+    explain: 'Inside a container, localhost is the container itself. So the call reaches neither the laptop nor the gateway. The laptop, as a container sees it, is called host.docker.internal.',
+  },
+  {
+    q: 'A settings file lists the right addresses, but leaves the path at the default of Prometheus. What happens at a Spring Boot app?',
+    options: [
+      'Prometheus asks at a path with no metrics',
+      'Prometheus then finds the right path by itself',
+      'Spring Boot sends the metrics to Prometheus instead',
+    ],
+    correct: 0,
+    explain: 'The default path of Prometheus is /metrics. A Spring Boot app shows its metrics at /actuator/prometheus. So Prometheus asks at a path where the app has no metrics, and it gets none. Prometheus does not search for another path. And in the pull model an app sends nothing: it only responds.',
+  },
+  {
+    q: 'A web shop runs two instances of its app and one gateway. Prometheus fetches from all of them. How many targets does it have?',
+    options: [
+      'One: the shop is one system',
+      'Two: the app and the gateway',
+      'Three: one for each running process',
+    ],
+    correct: 2,
+    explain: 'A target is one address that Prometheus fetches from, so each running process is a target of its own. A job is a named group of targets with the same purpose: the two instances of the app can form one job.',
+  },
+  {
+    q: 'Prometheus fetches once a minute, its default. A load test runs for one minute. What do the graphs show of that test?',
+    options: [
+      'About one point for each graph',
+      'A smooth line with sixty points',
+      'Nothing: the test is too short',
+    ],
+    correct: 0,
+    explain: 'One fetch gives one point. With one fetch a minute, a test of one minute leaves about one point on each graph, which shows no rise and no peak. Sixty points would need a fetch every second. And the test is not too short to be seen: it is fetched too seldom. A shorter interval gives a finer graph, and costs more fetches and more stored numbers.',
+  },
+  {
+    q: 'Which of these is configuration as code?',
+    options: [
+      'Settings typed into the web page of a tool',
+      'Settings in a file that lives in the repo',
+      'Settings that the code works out when it starts',
+    ],
+    correct: 1,
+    explain: 'Configuration as code means settings that live in a file in the repo, and not in the web page of a tool. So a change is reviewed like code, and every laptop gets the same settings. It does not mean that code computes the settings. Settings that are typed into a web page exist on one machine only, and nobody reviews them.',
+  },
+  {
+    q: 'The gateway is left off the list of addresses. What does the page of Prometheus show?',
+    options: [
+      'Every target on the list shown as up',
+      'The gateway as a target that is down',
+      'A warning that one app is missing there',
+    ],
+    correct: 0,
+    explain: 'Prometheus shows only the targets on its list. Each of them is up, so the page looks complete, and nothing warns about the app that is not on the list. Its graphs just stay empty. So compare the list with the apps that really run.',
+  },
+  {
+    q: 'An app crashes. Which way of collecting metrics makes that easier to see, and why?',
+    options: [
+      'Push: the app sends a last message',
+      'Pull: the next fetch of it fails',
+      'Both the same: the numbers just stop',
+    ],
+    correct: 1,
+    explain: 'With pull, the collecting tool asks every app on its list. If an app does not respond, the tool marks that target as down at its next fetch. With push, the numbers of the app just stop coming, as they do for an app that has nothing to send. A crashed app sends no last message.',
+  },
+  {
+    q: 'A team moves from the pull model to the push model. What must every app know from then on?',
+    options: [
+      'The address of the collecting tool',
+      'The address of every other app',
+      'The list that the tool keeps',
+    ],
+    correct: 0,
+    explain: 'With push, each app sends its metrics out, so each app must know where the collecting tool is. With pull it is the other way round: the tool keeps a list with the address of every app. With push the tool needs no such list, and the apps never need the addresses of each other.',
+  },
+  {
+    q: 'A team replaces Micrometer with the libraries of OpenTelemetry. Which jobs are then still open?',
+    options: [
+      'Counting inside the app, and sending the counts',
+      'Storing the numbers, and drawing them as graphs',
+      'None: it also stores and draws the numbers',
+    ],
+    correct: 1,
+    explain: 'OpenTelemetry produces and sends metrics, logs and traces. It "is not an observability backend itself": it stores and draws nothing. So a tool such as Prometheus must still store the numbers, and a tool such as Grafana must draw them.',
+  },
+  {
+    q: 'A developer runs a load test, stops the launcher of Ticket Drop, starts it again and opens the dashboard. What can they expect of the graphs of that test?',
+    options: [
+      'They are there: Prometheus keeps fifteen days',
+      'They are there: apps kept the counts',
+      'They are probably gone, with the container',
+    ],
+    correct: 2,
+    explain: 'Prometheus keeps its numbers for 15 days by default, but inside its own container. The launcher stops that container when it stops, as it does with the database, whose data is then gone. The apps still hold their current counts, but an app keeps no history: the graphs come from what Prometheus stored. So save a picture of the graphs and the numbers before stopping the launcher.',
+  },
+]);
+</script>
+</body>
+</html>

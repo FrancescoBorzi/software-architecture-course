@@ -1,0 +1,291 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Percentiles and buckets, latency without the average: Why Is It Slow?, level 2</title>
+<link rel="stylesheet" href="../assets/style.css">
+<link rel="stylesheet" href="../assets/diagrams.css">
+</head>
+<body>
+<main>
+<header class="lesson-header">
+  <p class="kicker">Level 2, Why Is It Slow? &middot; part 3 of 10 &middot; about 21 minutes</p>
+  <h1>Percentiles and buckets, latency without the average</h1>
+</header>
+<p class="steps" data-steps="1 2">You need this for: steps 1 and 2 of level 2.</p>
+
+
+<h2>The problem: the average says that the shop is fine</h2>
+<p>Take 100 requests to Ticket Drop. Say 90 of them take 10 ms, and the other 10 take 600 ms. The average is 69 ms: 90 times 10 plus 10 times 600, divided by 100.</p>
+<p>A graph of the average, 69 ms, looks fine. But one visitor in ten waited 600 ms. The average hides those visitors.</p>
+<figure class="diagram">
+<svg viewBox="0 0 640 170" role="img" aria-labelledby="d2-title">
+  <title id="d2-title">Example: 90 requests of 10 ms and 10 of 600 ms. The average is 69 ms and looks fine. The p50 is 10 ms, the middle request. The p95 is 600 ms. One request in 10 takes 600 ms, and the average hides it.</title>
+  <text x="120" y="35" text-anchor="end" class="dg-text">average</text>
+  <rect x="130" y="19" width="49" height="22" rx="2" class="dg-soft" />
+  <text x="190" y="35" class="dg-text">69 ms: looks fine</text>
+
+  <text x="120" y="75" text-anchor="end" class="dg-label">p50</text>
+  <rect x="130" y="59" width="9" height="22" rx="2" class="dg-box" />
+  <text x="150" y="75" class="dg-text">10 ms: the middle request</text>
+
+  <text x="120" y="115" text-anchor="end" class="dg-label">p95</text>
+  <rect x="130" y="99" width="400" height="22" rx="2" class="dg-box-bad" />
+  <text x="542" y="115" class="dg-bad">600 ms</text>
+
+  <text x="330" y="154" text-anchor="middle" class="dg-bad">1 request in 10 takes 600 ms. The average hides it.</text>
+</svg>
+<figcaption>These are made-up numbers: 90 requests of 10 ms, and 10 of 600 ms. The average of 69 ms lies between the fast group and the slow group, and describes neither. The p50 is the time of the middle request, 10 ms: it shows the fast group. The p95 is the time of request 95, 600 ms: it shows the slow group. The next section explains both.</figcaption>
+</figure>
+<p>Here, the 10 requests of 600 ms are the slow end of the request times. That slow end is called the tail, and the time of those requests is the <strong>tail latency</strong>.</p>
+<p>Google's book on running big systems, Site Reliability Engineering, gives an example (<a href="https://sre.google/sre-book/monitoring-distributed-systems/">chapter 6</a>). "If you run a web service with an average latency of 100 ms at 1,000 requests per second, 1% of requests might easily take 5 seconds." At 1,000 requests a second, that 1% is 10 requests every second.</p>
+
+<h2>The idea: percentiles</h2>
+<p>Sort the 100 requests by their time, the fastest first. A <strong>percentile</strong> is the time of the request at one place in that sorted list:</p>
+<ul>
+  <li>The p50 is the time of request 50. Half of the requests finish within that time.</li>
+  <li>The p95 is the time of request 95. 95 in 100 requests finish within that time.</li>
+  <li>The p99 is the time of request 99. 99 in 100 requests finish within that time.</li>
+</ul>
+<p>In the example, the p50 is 10 ms and the p95 is 600 ms. The p50 shows what a typical visitor gets. The p95 and the p99 show what the unlucky visitors get. So a latency graph draws more than one percentile.</p>
+<p>Frontend developers know the idea from Core Web Vitals, Google's measures of how fast a page feels. Google judges a page by its p75, "the 75th percentile of page loads" (<a href="https://web.dev/articles/vitals">web.dev</a>).</p>
+
+<h2>How an app can give percentiles: buckets</h2>
+<p>An app cannot keep the time of every request forever. Micrometer, the library that counts inside a Spring Boot app (<a href="01-metrics.html">Part 1</a>), keeps a few numbers about the requests in a timer. A timer is Micrometer's name for a metric that measures how long something takes, here each request. It is not a timer that fires on a schedule. Micrometer's docs: a timer reports "at least the total time and the count of events" (<a href="https://docs.micrometer.io/micrometer/reference/concepts/timers.html">Micrometer, Timers</a>). Those two numbers give an average, but no percentile.</p>
+<p>One way: the app also counts its requests by how long they took. It counts how many took at most 5 ms, how many took at most 10 ms, and so on. Each of these counts is a <strong>bucket</strong>. All buckets of one metric together are a <strong>histogram</strong>.</p>
+<figure class="diagram">
+<svg viewBox="0 0 640 220" role="img" aria-labelledby="d3-title">
+  <title id="d3-title">Example: 100 requests counted in five buckets. At most 5 ms: 60 requests. At most 10 ms: 80. At most 50 ms: 90. At most 500 ms: 97. Any time: 100.</title>
+  <text x="60" y="20" class="dg-muted">100 requests, counted by how long they took</text>
+  <line x1="40" y1="170" x2="600" y2="170" class="dg-line" />
+  <rect x="60" y="92" width="70" height="78" rx="2" class="dg-box" />
+  <text x="95" y="84" text-anchor="middle" class="dg-label">60</text>
+  <text x="95" y="188" text-anchor="middle" class="dg-mono">le="0.005"</text>
+  <text x="95" y="206" text-anchor="middle" class="dg-muted">at most 5 ms</text>
+  <rect x="170" y="66" width="70" height="104" rx="2" class="dg-box" />
+  <text x="205" y="58" text-anchor="middle" class="dg-label">80</text>
+  <text x="205" y="188" text-anchor="middle" class="dg-mono">le="0.01"</text>
+  <text x="205" y="206" text-anchor="middle" class="dg-muted">at most 10 ms</text>
+  <rect x="280" y="53" width="70" height="117" rx="2" class="dg-box" />
+  <text x="315" y="45" text-anchor="middle" class="dg-label">90</text>
+  <text x="315" y="188" text-anchor="middle" class="dg-mono">le="0.05"</text>
+  <text x="315" y="206" text-anchor="middle" class="dg-muted">at most 50 ms</text>
+  <rect x="390" y="44" width="70" height="126" rx="2" class="dg-core" />
+  <text x="425" y="36" text-anchor="middle" class="dg-accent">97</text>
+  <text x="425" y="188" text-anchor="middle" class="dg-mono">le="0.5"</text>
+  <text x="425" y="206" text-anchor="middle" class="dg-muted">at most 500 ms</text>
+  <rect x="500" y="40" width="70" height="130" rx="2" class="dg-box" />
+  <text x="535" y="32" text-anchor="middle" class="dg-label">100</text>
+  <text x="535" y="188" text-anchor="middle" class="dg-mono">le="+Inf"</text>
+  <text x="535" y="206" text-anchor="middle" class="dg-muted">any time</text>
+</svg>
+<figcaption>This picture counts 100 made-up requests in only five buckets. These are not the 90 and the 10 requests from above. Each bucket counts every request that took at most its time limit. For example, a request of at most 5 ms is counted in all five buckets. Here, 90 requests took at most 50 ms, and 97 took at most 500 ms. So request 95, the p95, took between 50 and 500 ms.</figcaption>
+</figure>
+<p>Under each bar, the label <code>le</code> is how the app names the bucket's time limit. <code>le</code> means "less or equal", and the limit is in seconds: <code>le="0.05"</code> is 50 ms. A bucket is not a percentile. Its time limit is fixed in advance, and only its count changes.</p>
+<p>At the metrics URL, each bucket is one line of text. A made-up line from a web shop: <code>http_server_requests_seconds_bucket{uri="/books",status="200",le="0.05"} 90</code>. The labels between the braces say which requests the line counts: those for <code>/books</code> that ended with status 200 and took at most 50 ms. There were 90 of them.</p>
+<p>In a Spring Boot app, one more line in <code>application.properties</code>, the app's settings file, switches the buckets on:</p>
+<pre><code>management.metrics.distribution.<mark>percentiles-histogram</mark>.http.server.requests=true</code></pre>
+<ul>
+  <li><code>http.server.requests</code>: the name of Micrometer's timer for the time that the app takes to respond to an HTTP request. At the metrics URL, the same name is written with underscores, and each bucket line adds <code>_seconds_bucket</code>: <code>http_server_requests_seconds_bucket</code>.</li>
+  <li><code>percentiles-histogram</code> … <code>=true</code>: switches the buckets on for that metric. Micrometer picks the buckets' time limits itself, and it picks many.</li>
+</ul>
+<p>The gateway needs such a line too, with the name of its own timer. In its WebFlux variant (<a href="../01-two-of-everything/index.html">level 1</a>), Spring Cloud Gateway times the requests that it passes on. It keeps those times in a timer called <code>spring.cloud.gateway.requests</code> (<a href="https://docs.spring.io/spring-cloud-gateway/reference/spring-cloud-gateway-server-webflux/global-filters.html">Spring Cloud Gateway reference</a>, "The Gateway Metrics Filter").</p>
+<p>That name is the WebFlux variant's. If your gateway is the MVC variant, its timer may have another name: look at the names that your gateway shows at its own metrics URL.</p>
+<p>Spring Boot applies such a line only to the timers whose name starts with the name in the line (<a href="https://docs.spring.io/spring-boot/reference/actuator/metrics.html">Spring Boot reference, Metrics</a>). So the line for <code>http.server.requests</code> gives the gateway's own timer no buckets.</p>
+
+<h2>The choice: buckets, or a percentile from each app</h2>
+<p>Another way: each app works out its own p95 and shows only that number. That is less data. Spring Boot has a setting for this way too, <code>management.metrics.distribution.percentiles</code>: "Publish percentile values computed in your application" (<a href="https://docs.spring.io/spring-boot/reference/actuator/metrics.html">Spring Boot reference, Metrics</a>). Micrometer's docs name the limit of such values: they are "non-aggregable across dimensions" (<a href="https://docs.micrometer.io/micrometer/reference/concepts/histogram-quantiles.html">Micrometer, Histograms and percentiles</a>). So if a graph must show one p95 over the requests of all three instances, this way cannot give it.</p>
+<div class="table-scroll">
+<table>
+  <tr><th>The way</th><th>What each app shows</th><th>One p95 over three instances</th><th>What it costs</th></tr>
+  <tr><td>Buckets (a histogram)</td><td>A count for each time limit</td><td>Yes: the counts are added up first</td><td>Many more numbers to store. And the p95 is an estimate</td></tr>
+  <tr><td>A percentile from each app</td><td>Its own p95</td><td>No: three p95 values cannot be combined</td><td>Less data, but no number for the whole shop</td></tr>
+</table>
+</div>
+<p>The three p95 values of the instances cannot be averaged into that one p95. Say one instance handled 5 requests, all of 600 ms, and the two others handled 500 requests each, all of 10 ms. Their p95 values are 600, 10 and 10 ms, and the average of those is about 207 ms. But only 5 of all 1,005 requests took 600 ms, so the p95 of the whole shop is 10 ms. Prometheus's docs say that such an average gives "statistically nonsensical values" (<a href="https://prometheus.io/docs/practices/histograms/">Histograms and summaries</a>).</p>
+<p>Counts can be added up. If each of the three instances had 30 requests that took at most 50 ms, the whole shop had 90 such requests. Prometheus then works out the percentile from these sums, as shown below.</p>
+<p><strong>The first cost of buckets is many more numbers to store.</strong> At its metrics URL, a Spring Boot app shows dozens of bucket lines, one for each time limit, for one endpoint with one status code. Micrometer's docs give the number: by default, "73 histogram buckets" for each timer (<a href="https://docs.micrometer.io/micrometer/reference/concepts/histogram-quantiles.html">Micrometer, Histograms and percentiles</a>). Every other endpoint and every other status code gets as many lines again.</p>
+<p><strong>The second cost is that the p95 is an estimate.</strong> In the picture of the five buckets above, the counts only say that request 95 took between 50 and 500 ms. It could have taken 60 ms, or 490 ms. Still, a tool that reads the buckets shows one number for the p95.</p>
+<p>Prometheus, the tool that fetches the counts and stores them (<a href="04-prometheus-and-grafana.html">Part 4</a>), works out that number like this. It sees that requests 91 to 97 took between 50 and 500 ms. It acts as if each of these 7 requests lay 1/7 of the range further than the one before: the 1st at 1/7 of the way from 50 to 500 ms, the 7th at 500 ms. Request 95 is the 5th of the 7, so Prometheus puts it 5/7 of the way from 50 to 500 ms: 50 plus 5/7 of 450 is 371 ms.</p>
+<p>So read a p95 on a dashboard as "about": the real time of request 95 lies anywhere from 50 to 500 ms, the range of its bucket.</p>
+
+
+<h2>Traps</h2>
+<ul>
+  <li>If a team chooses buckets and the settings line with <code>percentiles-histogram</code> is missing, nothing fails. The app still shows how many requests there were, and their total time. But it gives no buckets, so no graph can work out a percentile from them.</li>
+  <li>If a developer looks for the bucket lines right after an app starts, there may be none yet. Each bucket line carries the endpoint and the status code of the requests that it counts. So the app probably makes the bucket lines for an endpoint and a status code only when a first request to that endpoint has ended with that status. Right after a start, before any request, there are then none, and the setting looks wrong when it is right.</li>
+  <li>If a graph averages the p95 values of the three instances, its line is not the p95 of anything.</li>
+</ul>
+
+<dl class="terms">
+  <dt>Percentile (p50, p95, p99)</dt>
+  <dd>Sort the requests by time. p99 = 2 s means that 99 in 100 requests finish within 2 s, and 1 in 100 takes 2 s or more.</dd>
+  <dt>Tail latency</dt>
+  <dd>The slow end of the request times, which a p95 or a p99 shows. Averages hide it, yet 1% of 100,000 requests is 1,000 slow responses.</dd>
+  <dt>Bucket and histogram</dt>
+  <dd>A bucket counts the requests that took at most a given time, such as 50 ms. That time is the bucket's limit, fixed in advance: a bucket is not a percentile. A histogram is all buckets of one metric.</dd>
+</dl>
+
+<details>
+  <summary>FAQ (1 question)</summary>
+  <p><strong>Why does the dashboard show another p95 than the load test?</strong> Probably because the two measure differently. A load test times every request, and works out one p95 over its whole run. A graph on the dashboard estimates the p95 from buckets, for a short window of time such as the last minute.</p>
+  <p>So the graph's highest point is the p95 of the worst short window. That point can lie well above the one p95 that the load test prints for the whole run.</p>
+</details>
+
+<h2>Check yourself</h2>
+<div id="quiz"></div>
+<p>Primary source: <a href="https://prometheus.io/docs/practices/histograms/">Prometheus, Histograms and summaries</a>. Read "Quantiles" and its table. The buckets of this page, the lines with <code>le</code>, are what it calls a classic histogram. A "summary" is a percentile that each app works out itself, and a "quantile" is a percentile written as a fraction: 0.95 for the p95.</p>
+
+<hr>
+<footer class="lesson-footer">
+  <p>Previous: <a href="02-the-four-golden-signals.html">The four golden signals, what to look at first</a>. Next: <a href="04-prometheus-and-grafana.html">Prometheus and Grafana, fetch, store and draw</a>. <a href="index.html">All parts of level 2</a>.</p>
+</footer>
+</main>
+<script src="../assets/quiz.js"></script>
+<script>
+renderQuiz('quiz', [
+  {
+    q: '90 requests take 10 ms and 10 take 600 ms. Which number shows the slow group?',
+    options: [
+      'The p95',
+      'The average',
+      'The p50',
+    ],
+    correct: 0,
+    explain: 'The p95 is the time within which 95 in 100 requests finish: here 600 ms, the time of the slow group. The average, 69 ms, lies between the two groups and describes neither. The p50, 10 ms, shows the fast group.',
+  },
+  {
+    q: 'The p99 of a web shop is 2 seconds. What does that number say?',
+    options: [
+      'The average of all requests is 2 seconds',
+      '99 in 100 requests take over 2 seconds',
+      '99 in 100 requests finish within 2 seconds',
+    ],
+    correct: 2,
+    explain: 'Sort the requests by their time. The p99 is the time of request 99 in 100: 99 in 100 requests finish within it, and 1 in 100 takes that long or longer. It is not an average, and it says nothing about the other 99 being slow.',
+  },
+  {
+    q: 'A service has an average latency of 100 ms. What does that say about the slowest 1% of its requests?',
+    options: [
+      'They take about 100 ms as well',
+      'Nothing: they may well take many seconds',
+      'They take at most twice the average',
+    ],
+    correct: 1,
+    explain: 'An average says nothing about the slow end, the tail. The SRE book: with an average of 100 ms at 1,000 requests per second, "1% of requests might easily take 5 seconds". That is 10 slow responses every second. No rule ties the slowest requests to the average.',
+  },
+  {
+    q: 'A latency graph draws the p50 and the p99. Why both?',
+    options: [
+      'The p50 shows the typical visitor, the p99 the unlucky ones',
+      'The p50 is the average, the p99 the very slowest request',
+      'The p50 counts fast requests, the p99 counts the slow ones',
+    ],
+    correct: 0,
+    explain: 'Half of the requests finish within the p50, so it shows what a typical visitor gets. The p99 shows the slow end. The p50 is not the average: in the example above the average is 69 ms and the p50 is 10 ms. The p99 is not the slowest request: 1 in 100 takes that long or longer. And a percentile is a time, not a count.',
+  },
+  {
+    q: 'An app has buckets with the limits 5 ms, 10 ms and 50 ms. One request takes 8 ms. Which buckets count it?',
+    options: [
+      'Only the one bucket of 10 ms',
+      'The buckets of 10 and 50 ms',
+      'The buckets of 5 and 10 ms',
+    ],
+    correct: 1,
+    explain: 'Each bucket counts every request that took at most its time limit. A request of 8 ms took at most 10 ms, and also at most 50 ms. It took more than 5 ms, so the first bucket does not count it.',
+  },
+  {
+    q: 'A bucket line of a request timer has the label le="0.05". What does that bucket count?',
+    options: [
+      'The requests that took at most 50 ms',
+      'The requests that took at most 5 ms',
+      'The fastest 5 in 100 of all requests',
+    ],
+    correct: 0,
+    explain: 'le means "less or equal", and the limit is in seconds: 0.05 seconds is 50 ms. So the bucket counts every request that took at most 50 ms. A bucket is not a percentile: its time limit is fixed in advance, and only its count changes.',
+  },
+  {
+    q: 'A shop runs three instances and wants one p95 over the requests of all three. Why can buckets give that number, and a p95 from each instance not?',
+    options: [
+      'Buckets are exact, and a p95 is only estimated',
+      'Buckets need less memory than one p95 per instance',
+      'Counts add up over instances; p95 values do not',
+    ],
+    correct: 2,
+    explain: 'Three p95 values cannot be averaged into the p95 of all requests: an instance with 5 slow requests would count as much as one with 500 fast ones. Counts per bucket can be added, and the percentile is then found in the sums. The price is more numbers to store, and a p95 that is only an estimate.',
+  },
+  {
+    q: 'A dashboard shows a p95 of 371 ms, worked out from buckets. How should you read that number?',
+    options: [
+      'As exact: Prometheus has measured request 95',
+      'As about: it can be far off',
+      'As too high: buckets always round up',
+    ],
+    correct: 1,
+    explain: 'The buckets only say in which range request 95 lies. Prometheus acts as if the requests of that bucket lay at equal distances in the range, and shows one number. Say request 95 lies in the bucket from 50 to 500 ms. Then its real time could be 60 ms or 490 ms: anywhere in the range of that bucket.',
+  },
+  {
+    q: 'A team chose buckets, but a developer forgets the settings line that switches them on. What happens?',
+    options: [
+      'The app refuses to start, with an error',
+      'The graph quietly draws the average as p95',
+      'Nothing fails, but no percentile can be drawn',
+    ],
+    correct: 2,
+    explain: 'Without that line the app still shows how many requests there were, and their total time. Those give an average. But the app gives no buckets, so no graph can work out a percentile from them. The app starts as usual, and no error says that the buckets are missing. And no graph can turn an average into a p95.',
+  },
+  {
+    q: 'A team switches the buckets on in its gateway with the same line as in its instances, the line for http.server.requests. A graph of the gateway\'s own timer, for the requests that it passes on, still shows no percentile. Why?',
+    options: [
+      'A gateway can never give buckets for its requests',
+      'Buckets of the instances already cover the gateway too',
+      'That line covers only the timer that it names',
+    ],
+    correct: 2,
+    explain: 'Spring Boot applies such a line only to the timers whose name starts with the name in the line. The gateway keeps the times of the requests that it passes on in a timer with another name. So that timer needs a line of its own. The buckets of the instances count the time inside an instance, not the time that the gateway measures.',
+  },
+  {
+    q: 'Right after an app starts, a developer finds no bucket lines at its metrics URL. What is the first thing to check?',
+    options: [
+      'Whether the app has handled a request yet',
+      'Whether Grafana has drawn a latency graph yet',
+      'Whether the app uses the newest Micrometer version',
+    ],
+    correct: 0,
+    explain: 'A bucket line carries the endpoint and the status code of the requests that it counts. So the lines probably come only with a first request, and right after a start the setting can look wrong when it is right. Grafana only draws what Prometheus stored: it makes no lines. And nothing here points at the version of the library.',
+  },
+  {
+    q: 'A load test prints a p95 of 250 ms for its whole run. On the dashboard, the p95 of the same run reaches 400 ms for a moment. Which explanation fits best?',
+    options: [
+      'One of the two tools must be broken',
+      'The graph works out each short window alone',
+      'The dashboard counts the failed requests as slow',
+    ],
+    correct: 1,
+    explain: 'The two probably measure differently. The load test works out one p95 over all requests of the run. The graph estimates a p95 from buckets, for one short window of time after the other. In the worst window, that p95 can lie above the p95 of the whole run.',
+  },
+  {
+    q: 'What is the price of buckets, next to one percentile from each app?',
+    options: [
+      'A percentile that only one instance can use',
+      'Many more numbers to store, and an estimate',
+      'A slower app, since every request is sorted',
+    ],
+    correct: 1,
+    explain: 'Each endpoint and each status code gets dozens of bucket lines, so there are many more numbers to store. And a percentile that is worked out from buckets is an estimate. What buckets buy is a percentile over all instances together. Nothing is sorted: a bucket only counts.',
+  },
+  {
+    q: 'Each bucket line carries a label for the endpoint. What does that make possible?',
+    options: [
+      'A p95 that needs no buckets at all',
+      'A p95 that is exact for every request',
+      'A p95 for each endpoint on its own',
+    ],
+    correct: 2,
+    explain: 'The labels say which requests a line counts. With a label for the endpoint, the buckets of one endpoint can be taken apart from the others, so a p95 can be worked out for each endpoint. It still comes from buckets, and it is still an estimate.',
+  },
+]);
+</script>
+</body>
+</html>

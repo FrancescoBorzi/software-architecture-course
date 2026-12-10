@@ -1,0 +1,240 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>What caches and a replica cannot scale: Cheap Wins First, level 3</title>
+<link rel="stylesheet" href="../assets/style.css">
+<link rel="stylesheet" href="../assets/diagrams.css">
+</head>
+<body>
+<main>
+<header class="lesson-header">
+  <p class="kicker">Level 3, Cheap Wins First &middot; part 12 of 12 &middot; about 13 minutes</p>
+  <h1>What caches and a replica cannot scale</h1>
+</header>
+<p class="steps" data-steps="6">You need this for: step 6 of level 3.</p>
+
+<h2>The problem: a sale is all writes</h2>
+<p>Say the sale of a concert with 100 seats opens, and 1,000 people click at once. Each click is a hold: it gives the seat to one buyer for a few minutes. Each hold that wins is followed by a payment. None of these is a question that everybody asks. Each one changes a seat.</p>
+
+<h2>Why none of the fixes helps</h2>
+<p>A cache keeps responses and hands them out again. A hold is not a response to keep: it must change the seat. The replica refuses writes. So every hold and every payment still goes to the one primary, exactly as before the fixes.</p>
+<figure class="diagram">
+<svg viewBox="0 0 640 190" role="img" aria-labelledby="d8-title">
+  <title id="d8-title">Two rows. Reads of the event list and the seat map pass the gateway's cache, the app's cache and the replica: each of the three answers what it can, so few reads travel on. Writes, a hold or a payment, cannot be answered by a cache or by the replica: all holds and all payments go to the primary.</title>
+  <defs>
+    <marker id="d8-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" class="dg-arrow" />
+    </marker>
+    <marker id="d8-arrow-bad" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" class="dg-arrow-bad" />
+    </marker>
+  </defs>
+  <text x="10" y="40" class="dg-label">Reads</text>
+  <text x="10" y="58" class="dg-muted">event list, seat map</text>
+  <path d="M 124 45 L 148 45" class="dg-line" marker-end="url(#d8-arrow)" />
+  <rect x="150" y="20" width="140" height="50" rx="4" class="dg-core" />
+  <text x="220" y="50" text-anchor="middle" class="dg-text">gateway's cache</text>
+  <path d="M 290 45 L 318 45" class="dg-line" marker-end="url(#d8-arrow)" />
+  <rect x="320" y="20" width="140" height="50" rx="4" class="dg-core" />
+  <text x="390" y="50" text-anchor="middle" class="dg-text">the app's cache</text>
+  <path d="M 460 45 L 488 45" class="dg-line" marker-end="url(#d8-arrow)" />
+  <rect x="490" y="20" width="140" height="50" rx="10" class="dg-core" />
+  <text x="560" y="50" text-anchor="middle" class="dg-text">replica</text>
+  <text x="150" y="90" class="dg-muted">Each of the three answers what it can, so few reads travel on.</text>
+
+  <text x="10" y="135" class="dg-label">Writes</text>
+  <text x="10" y="153" class="dg-muted">hold, pay</text>
+  <path d="M 124 140 L 488 140" class="dg-line-bad" marker-end="url(#d8-arrow-bad)" />
+  <text x="306" y="128" text-anchor="middle" class="dg-text">no cache and no replica can answer a write</text>
+  <rect x="490" y="115" width="140" height="50" rx="10" class="dg-box-bad" />
+  <text x="560" y="137" text-anchor="middle" class="dg-label">the primary</text>
+  <text x="560" y="155" text-anchor="middle" class="dg-muted">all holds, all payments</text>
+</svg>
+<figcaption>A read can be answered by the gateway's cache, by the app's cache or by the replica, so few reads travel all the way. None of the three can answer a hold or a payment. Every hold and every payment goes to the one primary.</figcaption>
+</figure>
+
+<h2>The evidence</h2>
+<p>The level's NexEd page asks the ADR for "a final section What these fixes cannot solve, with evidence". So the claim that the fixes do not make a hold or a payment faster needs proof, and the numbers are yours to measure. This part shows none.</p>
+<p>Two measurements can give the proof. Each compares runs of a sale: a load in which many people want few seats.</p>
+<div class="table-scroll">
+<table>
+  <tr><th></th><th>The same sale, before the fixes and after them</th><th>The same sale, alone and with a browsing load beside it</th></tr>
+  <tr><td>What to compare</td><td>The p95 of the sale's requests, before and after</td><td>The p95 of the sale's requests, alone and with the browsing</td></tr>
+  <tr><td>How to read it</td><td>If the sale is as slow after the fixes as before, the fixes did nothing for it</td><td>If the sale is as slow alone as with the browsing, the reads were not what made it slow. Then no fix for reads makes it faster</td></tr>
+  <tr><td>What it costs</td><td>A run of the sale from before the fixes. Without it, there is nothing to compare with</td><td>More runs after the fixes. And it does not say how slow the sale was before them</td></tr>
+</table>
+</div>
+<p>A browsing load loads the shop's page at a fixed rate. The second way can show one more thing: whether the reads stay fast while the sale runs. For that, compare the p95 of the reads in the browsing alone and in the browsing during the sale.</p>
+<p>Whichever way you take, use the same sale and the same browsing load in each run. Otherwise the runs cannot be compared (<a href="11-seeing-it-work.html">Part 11</a>). The p95 is the time that 95 in 100 requests stay under.</p>
+
+<h2>The first limit: the writes wait for each other</h2>
+<p>Say a payment locks the row of its seat when it starts, as a pessimistic lock does (<code>SELECT … FOR UPDATE</code>, level 1). It keeps the lock until its transaction ends.</p>
+<p>Inside that transaction, the app calls the payment provider, a pretend one that the launcher starts, and waits for its response. All that time, the payment also keeps one of its instance's database connections. Spring Boot's connection pool, HikariCP, has 10 of them by default (level 2).</p>
+<figure class="diagram">
+<svg viewBox="0 0 640 196" role="img" aria-labelledby="d9-title">
+  <title id="d9-title">One payment for seat 12, from start to end: it locks the seat's row, waits for the payment provider, then marks the seat sold. The row of seat 12 is locked all this time, and 1 of the instance's 10 connections is taken all this time. A second request for seat 12 waits for the lock. A request for any seat waits when all 10 connections are taken.</title>
+  <text x="10" y="18" class="dg-label">One payment for seat 12, from start to end</text>
+  <rect x="10" y="30" width="150" height="40" rx="2" class="dg-box" />
+  <text x="85" y="55" text-anchor="middle" class="dg-text">locks the seat's row</text>
+  <rect x="160" y="30" width="320" height="40" rx="2" class="dg-soft" />
+  <text x="320" y="55" text-anchor="middle" class="dg-text">waits for the payment provider</text>
+  <rect x="480" y="30" width="150" height="40" rx="2" class="dg-box" />
+  <text x="555" y="55" text-anchor="middle" class="dg-text">marks the seat sold</text>
+  <rect x="10" y="84" width="620" height="26" rx="2" class="dg-box-bad" />
+  <text x="320" y="102" text-anchor="middle" class="dg-bad">the row of seat 12 is locked all this time</text>
+  <rect x="10" y="118" width="620" height="26" rx="2" class="dg-box-bad" />
+  <text x="320" y="136" text-anchor="middle" class="dg-bad">1 of the instance's 10 connections is taken all this time</text>
+  <text x="10" y="166" class="dg-muted">A second request for seat 12 waits for the lock.</text>
+  <text x="10" y="184" class="dg-muted">A request for any seat waits when all 10 connections are taken.</text>
+</svg>
+<figcaption>A payment locks the row of its seat, waits for the payment provider, and then marks the seat as sold. From start to end, the row stays locked and one database connection stays taken.</figcaption>
+</figure>
+<p>So a second request for the same seat waits for the lock. And a request for any seat waits when all 10 connections are taken. When requests wait for each other's locks, that is called <strong>lock contention</strong>.</p>
+<p>If your payment locks the row only when it marks the seat as sold, a second request for the same seat does not wait for the provider. The connection is still taken all that time, so the pool can still run out.</p>
+
+<h2>The second limit: the stale seat map, for everybody at once</h2>
+<p>The stale seat map does not go away either. Somebody who is not the buyer can see a taken seat as free for some seconds: for as long as the staleness budget allows (<a href="10-how-stale-each-response-may-be.html">Part 10</a>).</p>
+<p>Say Anna sees seat 12 as free, though Bob holds it. She clicks it, the hold fails, and she reads that the seat is taken. For one visitor, that is one lost click.</p>
+<p>During a big sale, very many visitors look at the same stale map, and each of them can lose a click on a seat that is gone. Each of those failed holds still asks the primary.</p>
+
+<h2>How to recognise such a load</h2>
+<p>Ask of the slow request: is it a question that many people ask, and may its response be a little old? Then a cache or a replica can take it.</p>
+<p>Is it a write? Or is it a read that decides who gets something, such as "is seat 12 still free?" before a hold? Then it goes to the primary, whatever stands in front.</p>
+
+<h2>Traps</h2>
+<ul>
+  <li>If a second replica is added "for the sale", the sale gets no faster. A replica takes reads only, and the load of a sale is holds and payments.</li>
+  <li>If the limit is only claimed, as in "caching does not help writes", it is not proved yet. The proof is a measurement of your own, such as one of the two above.</li>
+</ul>
+
+<dl class="terms">
+  <dt>Lock contention</dt>
+  <dd>Several requests need a lock on the same row, so all but one wait. In Ticket Drop: payments and holds for the same seat, on the primary.</dd>
+</dl>
+
+<details>
+  <summary>FAQ (2 questions)</summary>
+  <p><strong>So what does make a hold or a payment faster?</strong> This level does not say. Level 2's method applies: find the bottleneck before you fix it. In a sale, that means to find out what the sale's requests wait for: the lock on a seat's row, or a free connection in the pool.</p>
+  <p>Level 10 comes back to the payment. Its NexEd page asks for a payment call that will "hold no connection or transaction while waiting".</p>
+  <p><strong>Do these fixes stay for the rest of the course?</strong> Level 4 keeps them. It cuts the app into modules, parts of the code that each own some of the data. Its NexEd page asks that "the cache and replica end up inside the module that owns the data".</p>
+  <p>Level 8 starts from this part's second limit. Its NexEd page says: "A million people watch the seat map for 200 seats, and every sale changes the map. The cache is wrong all the time, and the replica is always behind just when it matters." There you build a read model for the seat map: data that is stored ready to read, in the shape of the response.</p>
+</details>
+
+<h2>Check yourself</h2>
+<div id="quiz"></div>
+<p>Primary source: <a href="https://www.postgresql.org/docs/18/explicit-locking.html">PostgreSQL, Explicit Locking</a>. Read "Row-Level Locks": who waits while a row is locked.</p>
+
+<hr>
+<footer class="lesson-footer">
+  <p>Previous: <a href="11-seeing-it-work.html">Seeing it work, with hit ratio, replication lag, before and after</a>. <a href="index.html">All parts of level 3</a>.</p>
+</footer>
+</main>
+<script src="../assets/quiz.js"></script>
+<script>
+renderQuiz('quiz', [
+{
+    q: 'After the caches and the replica, the holds and payments of a sale are as slow as before. Why did the fixes not help them?',
+    options: [
+      'The replica is too far behind during a sale',
+      'No cache or replica can take over a write',
+      'The caches are emptied too often during a sale',
+    ],
+    correct: 1,
+    explain: 'A cache hands out kept responses, and a hold is not a response to keep: it must change a seat. The replica refuses writes. So every hold and every payment goes to the one primary, as before. What makes them slow is there: they wait for each other\'s locks, and for free connections.',
+  },
+  {
+    q: 'On Monday a team runs a browsing load alone, with 100 page loads a second. On Tuesday it runs a sale, together with a browsing load of 400 page loads a second. The reads are slower on Tuesday. What does that prove about the sale?',
+    options: [
+      'Nothing: the browsing load itself was not the same',
+      'The sale slows the reads down four times over',
+      'The fixes failed, because reads must always stay fast',
+    ],
+    correct: 0,
+    explain: 'Two runs can be compared only when the load that they share is the same. Here the browsing load itself was four times bigger on Tuesday. So nobody can say whether the sale slowed the reads down, or the extra browsing did.',
+  },
+  {
+    q: 'A sale is as slow when it runs alone as when visitors browse at the same time. What follows?',
+    options: [
+      'The reads slow the payments, but only a little',
+      'The measurement is wrong: the two must always differ',
+      'The reads were not what made the payments slow',
+    ],
+    correct: 2,
+    explain: 'If the sale is slow with no read beside it, the reads cannot be the cause. So a fix that takes reads away, such as a cache or a replica, does not make a hold or a payment faster. The cause is in the writes themselves.',
+  },
+  {
+    q: 'A payment locks the row of its seat, and then waits for the payment provider, inside its transaction. What does it keep while it waits?',
+    options: [
+      'The lock on its row, but not its connection',
+      'The lock on its row, and a database connection',
+      'A place in the cache, until the provider answers',
+    ],
+    correct: 1,
+    explain: 'The lock lasts until the transaction ends, and the transaction keeps its connection all that time. So a second request for the same seat waits for the lock, and a request for any seat waits when all the connections of the pool are taken.',
+  },
+  {
+    q: 'A team adds a second replica before a big sale, to make the sale faster. What does it gain for the sale\'s holds and payments?',
+    options: [
+      'Nothing: a replica takes reads, and those are writes',
+      'Twice the speed: the two replicas share the writes',
+      'A little: each replica takes some of the locks',
+    ],
+    correct: 0,
+    explain: 'A replica takes reads only. The load of a sale is holds and payments: writes, which all go to the one primary, with their locks. So a second replica leaves the sale exactly as slow as before.',
+  },
+  {
+    q: 'An ADR says: "caching does not help writes". What does that sentence still need?',
+    options: [
+      'Nothing more: the sentence is true as it stands',
+      'A link to the documentation of the cache library',
+      'Numbers from runs that show it for this app',
+    ],
+    correct: 2,
+    explain: 'A limit that is only claimed is not proved yet, however true it sounds. The proof is a measurement on this app: for example the same sale before and after the fixes, or the sale alone and with a browsing load beside it. A link to a library\'s documentation says nothing about this app.',
+  },
+  {
+    q: 'A request is slow. Which kind of request can a cache or a replica take over?',
+    options: [
+      'A write that many visitors send at the same time',
+      'A question that many ask, whose response may be old',
+      'A read that decides which visitor gets the last seat',
+    ],
+    correct: 1,
+    explain: 'A cache hands out a kept response, and a replica answers reads that may be a moment old. So both fit a question that many people ask and whose response may be a little old. A write, or a read that decides, goes to the primary, whatever stands in front.',
+  },
+  {
+    q: 'During a big sale, very many visitors see a seat as free that is already held, and click it. What does each of those clicks cost the shop?',
+    options: [
+      'A seat that is sold to two buyers',
+      'Nothing: the cache answers their clicks as well',
+      'A failed hold, which still asks the primary',
+    ],
+    correct: 2,
+    explain: 'No seat is sold twice: the hold asks the primary, which refuses it. But a hold is a write, so no cache can answer the click. Each of those clicks is a failed hold on the primary, and a visitor who lost a click. That is the second limit: the staleness does not go away.',
+  },
+  {
+    q: 'All 10 connections of an instance\'s pool are taken by payments that wait for the payment provider. A visitor asks that instance to hold a seat that nobody else wants. What happens?',
+    options: [
+      'It waits, until one of the connections is free',
+      'It goes through: no lock is on that seat',
+      'It goes to the replica, which has free connections',
+    ],
+    correct: 0,
+    explain: 'A hold needs a database connection, whatever seat it is for. With all 10 taken, it waits until a payment gives its connection back. No lock is in its way, but the pool is. And the replica cannot help: a hold is a write.',
+  },
+  {
+    q: 'A team wants to show that its fixes did nothing for a sale. It runs the same sale after the fixes as it ran before them. Which result shows it?',
+    options: [
+      'The sale is slower than the browsing load',
+      'The sale is as slow after as before',
+      'The reads are much faster after than before',
+    ],
+    correct: 1,
+    explain: 'The same load before and after a change shows what the change did for that load. If the sale is as slow after the fixes as before, the fixes did nothing for it. Faster reads show what the fixes did for the reads. And a sale that is slower than a browsing load compares two different loads.',
+  },
+]);
+</script>
+</body>
+</html>

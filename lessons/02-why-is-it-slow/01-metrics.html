@@ -1,0 +1,177 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Metrics, an app that counts its own work: Why Is It Slow?, level 2</title>
+<link rel="stylesheet" href="../assets/style.css">
+<link rel="stylesheet" href="../assets/diagrams.css">
+</head>
+<body>
+<main>
+<header class="lesson-header">
+  <p class="kicker">Level 2, Why Is It Slow? &middot; part 1 of 10 &middot; about 12 minutes</p>
+  <h1>Metrics, an app that counts its own work</h1>
+</header>
+<p class="steps" data-steps="1">You need this for: step 1 of level 2.</p>
+
+
+<h2>The problem: the shop is slow, and nobody has looked</h2>
+<p>Friday at 10:00 the sale of a big concert opens. Thousands of visitors load the shop's page at once, and the page gets slow. The shop is not down: every request still gets its response, only late.</p>
+<p>Where is the time lost? After <a href="../01-two-of-everything/index.html">level 1</a>, Ticket Drop runs three instances of its app behind a gateway, with one Postgres database behind them. The time can be lost in the gateway, in an instance or in the database.</p>
+<p>Before this level, an instance can tell only one thing about itself: whether it is up. So every developer guesses where the time is lost, and every guess is different. The level's NexEd page says it in one line: "Nobody knows why, because nobody has looked."</p>
+
+<h2>The idea: the app counts its own work, and shows the counts</h2>
+<p>A team can look at what a system gives out, and tell from it what the system does inside. That ability is called <strong>observability</strong>. OpenTelemetry, a standard for this kind of data, calls it "the ability to understand the internal state of a system by examining its outputs" (<a href="https://opentelemetry.io/docs/what-is-opentelemetry/">What is OpenTelemetry?</a>). A system can give out three kinds of data:</p>
+<div class="table-scroll">
+<table>
+  <tr><th>Kind</th><th>What it is</th><th>A question that it answers</th></tr>
+  <tr><td>Metrics</td><td>Numbers that an app keeps about its own work</td><td>How many requests did the event list get, and how long did they take?</td></tr>
+  <tr><td>Logs</td><td>A line of text for each thing that happened</td><td>What happened to Anna's payment at 10:02?</td></tr>
+  <tr><td>Traces</td><td>The path of one request through every part that it passed</td><td>Where did this one slow request lose its time?</td></tr>
+</table>
+</div>
+<p>This level uses metrics only. A <strong>metric</strong> is a count or a measurement that an app keeps about its own work. For example, an app counts the requests that it handled, and it measures the memory that it uses.</p>
+
+<h2>How it works in a Spring Boot app: Micrometer counts, Actuator shows</h2>
+<p>Ticket Drop's app already has two libraries for this:</p>
+<ul>
+  <li><strong>Micrometer</strong> does the counting inside a Spring Boot app. Spring Boot tells it about every HTTP request, so it knows how many came in and how long each took. It also reads how much memory and CPU the app uses, and how many database connections are busy. Nobody writes code for this.</li>
+  <li><strong>Actuator</strong> is a library of Spring Boot. It gives an app extra URLs about the app itself, all under <code>/actuator/</code>. Before this level, only one of them can be called: <code>/actuator/health</code>. It responds with <code>"status":"UP"</code> while the app runs.</li>
+</ul>
+<p>Actuator brings Micrometer with it. So <code>pom.xml</code>, a Java project's list of libraries, like <code>package.json</code>, names only Actuator: <code>spring-boot-starter-actuator</code>.</p>
+<p>Micrometer's counts stay in the app's memory, and nobody can see them yet. They also start from zero again when the app restarts.</p>
+<p>Spring Boot's docs give the way to show the counts (<a href="https://docs.spring.io/spring-boot/reference/actuator/metrics.html">Spring Boot reference, Metrics</a>). The app gets a third library, <code>micrometer-registry-prometheus</code>. The library goes into <code>pom.xml</code> as well. It adds one more Actuator URL, <code>/actuator/prometheus</code>. That URL shows all of Micrometer's counts as lines of text.</p>
+<p>One line of the app's settings file, <code>application.properties</code>, must then name that URL:</p>
+<pre><code>management.endpoints.web.exposure.include=health,<mark>prometheus</mark></code></pre>
+<ul>
+  <li><code>exposure.include</code>: the list of Actuator URLs that may be called. Before this level it holds only <code>health</code>.</li>
+  <li><code>prometheus</code>: puts <code>/actuator/prometheus</code> on that list, so that URL can be called. Prometheus is the tool that fetches these counts from each app and stores them (<a href="04-prometheus-and-grafana.html">Part 4</a>). The URL has its name because it shows the counts in the format that Prometheus reads.</li>
+</ul>
+<p>Each app counts only its own work. So each of the three instances shows its own counts at its own URL. The gateway is a Spring Boot app too, so the same library and the same line work there. The gateway needs Actuator for this as well. Look in the gateway's <code>pom.xml</code> for <code>spring-boot-starter-actuator</code>. If it is not there, add it, next to the library for Prometheus.</p>
+<p>Making an app measure itself like this is called instrumentation.</p>
+
+<h2>Two kinds of metric: a counter and a gauge</h2>
+<div class="table-scroll">
+<table>
+  <tr><th>Kind</th><th>What its value does</th><th>In Ticket Drop</th><th>How to read it</th></tr>
+  <tr><td><strong>Counter</strong></td><td>It only goes up. It starts at zero again when the app restarts</td><td>The requests that an instance handled since it started</td><td>Ask how fast it grows: for example, 500 requests a second right now</td></tr>
+  <tr><td><strong>Gauge</strong></td><td>It goes up and down</td><td>The database connections in use right now, the memory in use</td><td>Read the value as it is</td></tr>
+</table>
+</div>
+<p>Counter and gauge are Prometheus's names for these two kinds (<a href="https://prometheus.io/docs/concepts/metric_types/">Prometheus, Metric types</a>). A third kind, the histogram, counts the requests by how long they took. <a href="03-percentiles-and-buckets.html">Part 3</a> explains it.</p>
+
+<h2>Traps</h2>
+<ul>
+  <li>If a graph draws a counter as it is, its line only climbs. Then a rush shows as a line that climbs a little faster. And a quiet night shows as a flat line at a high number. So a graph of traffic must ask how fast the counter grows (<a href="05-a-metric-line-and-promql.html">Part 5</a>).</li>
+  <li><p>If an app that anybody can reach has its metrics URL switched on, anybody can read its numbers. Spring Boot's docs warn that Actuator's URLs "may contain sensitive information", so "you should carefully consider when to expose them" (<a href="https://docs.spring.io/spring-boot/reference/actuator/endpoints.html">Spring Boot reference, Endpoints</a>). By default, Spring Boot lets only the URL for health be called, probably for this reason.</p>
+  <p>On a laptop that only its developer can reach, this costs nothing. For an app on the internet, the team must first decide who may call that URL.</p></li>
+</ul>
+
+<dl class="terms">
+  <dt>Observability</dt>
+  <dd>Being able to tell what a system is doing from what it gives out: its metrics, its logs and its traces.</dd>
+  <dt>Metric</dt>
+  <dd>A count or measurement that an app keeps about its own work, such as requests handled, or memory in use.</dd>
+  <dt>Micrometer and Actuator</dt>
+  <dd>Micrometer is the library that does the counting inside a Spring Boot app. Actuator gives the app extra URLs about the app itself, under <code>/actuator/</code>: <code>/actuator/health</code> says whether the app is up, <code>/actuator/prometheus</code> shows the metrics as text.</dd>
+  <dt>Counter and gauge</dt>
+  <dd>A counter only goes up, so you ask how fast it grows. A gauge goes up and down, so you read the number as it is.</dd>
+</dl>
+
+
+
+<details>
+  <summary>FAQ (3 questions)</summary>
+  <p><strong>Do we have to write code to count things?</strong> No. Micrometer counts the requests, the memory, the CPU and the database connections by itself. Code is needed only for a count of your own, such as tickets sold (<a href="https://docs.spring.io/spring-boot/reference/actuator/metrics.html">Spring Boot reference, Metrics</a>). This level needs no such count.</p>
+  <p><strong>How would a PHP app do this?</strong> It would use a library such as <a href="https://github.com/PromPHP/prometheus_client_php">prometheus_client_php</a>, a public project. With it, one PHP page prints the counts as lines of text. There is one difference. "Usually PHP worker processes don't share any state", so that library keeps the counts outside the worker processes, for example in Redis.</p>
+  <p>A Spring Boot app is one process that keeps running, so it keeps the counts in its own memory.</p>
+  <p><strong>Do the later levels keep these metrics?</strong> Yes. The level's NexEd page: "From now on every ADR contains at least one number from your dashboard" (<a href="10-proving-a-fix.html">Part 10</a>). Level 6 adds logs: every part of the shop sends its log lines to one place. Each log line carries the id of its request.</p>
+</details>
+
+<h2>Check yourself</h2>
+<div id="quiz"></div>
+<p>Primary source: <a href="https://docs.spring.io/spring-boot/reference/actuator/metrics.html">Spring Boot reference, Metrics</a>. Read "Getting Started" and the part on Prometheus.</p>
+
+<hr>
+<footer class="lesson-footer">
+  <p>Next: <a href="02-the-four-golden-signals.html">The four golden signals, what to look at first</a>. <a href="index.html">All parts of level 2</a>.</p>
+</footer>
+</main>
+<script src="../assets/quiz.js"></script>
+<script>
+renderQuiz('quiz', [
+  {
+    q: 'A team wants to know why the payment of one visitor failed at 10:02. Its dashboard of metrics does not show it. Why not?',
+    options: [
+      'Metrics are stored for only a few minutes',
+      'Metrics are counts over many requests, never one',
+      'Metrics leave out every request that has failed',
+    ],
+    correct: 1,
+    explain: 'Metrics are counts and measurements over many requests: how many there were, how long they took, how many failed. They cannot tell the story of one request. A log can: it has a line of text for each thing that happened. Metrics do count failed requests, and how long they are stored depends on the tool that stores them.',
+  },
+  {
+    q: 'Which of these numbers is a gauge?',
+    options: [
+      'The requests handled since the app started',
+      'The database connections in use right now',
+      'The requests that took under fifty milliseconds',
+    ],
+    correct: 1,
+    explain: 'A gauge goes up and down, as the connections in use do. The requests handled are a counter: that number only goes up. The requests under a time limit belong to the third kind, the histogram.',
+  },
+  {
+    q: 'An instance restarts at 10:05. What does its own metrics URL show a minute later?',
+    options: [
+      'Counts that started again from zero',
+      'Every count since its first start',
+      'The counts of all three instances',
+    ],
+    correct: 0,
+    explain: 'An app keeps its counts in its own memory, so they start from zero after a restart. To know what a count was before, another tool must have fetched and stored it: Part 4. And each app counts only its own work, never that of the other instances.',
+  },
+  {
+    q: 'A web shop has a counter of the orders that it handled. Its graph draws the counter as it is. What does the graph show during a quiet night?',
+    options: [
+      'A line that falls back to zero',
+      'A flat line at a high number',
+      'No line at all until the morning',
+    ],
+    correct: 1,
+    explain: 'A counter only goes up. With no new orders it stays where it is, at the total since the app started. The line does not fall, and it does not stop. To see how busy the shop is, a graph must ask how fast the counter grows.',
+  },
+  {
+    q: 'A shop runs three instances of its app behind a gateway. Which of them need the library and the settings line, so that the whole shop can be measured?',
+    options: [
+      'The gateway only: every single request passes through it',
+      'One instance only: the three run the same code',
+      'All four: each app counts only its own work',
+    ],
+    correct: 2,
+    explain: 'Each app keeps its own counts in its own memory. The gateway does not know how long an instance worked on a request, and one instance does not know what the other two handled. So every instance and the gateway must show their own counts.',
+  },
+  {
+    q: 'A Spring Boot app has Micrometer, Actuator and the library for Prometheus. A developer calls its metrics URL and gets "not found". Micrometer has counted requests all morning. What is the most likely reason?',
+    options: [
+      'Nobody put that URL on the list of URLs that may be called',
+      'Micrometer shows its counts only after the app has been restarted one time',
+      'The counts are sent to Prometheus and are no longer in the app',
+    ],
+    correct: 0,
+    explain: 'Micrometer counts in the app\'s memory, but that does not make the counts visible. The library for Prometheus adds the URL, and the settings line must put it on the list of URLs that may be called. A restart would set the counts to zero. And the app sends nothing: its counts stay in its memory.',
+  },
+  {
+    q: 'By default, Spring Boot lets only one Actuator URL be called: the one for health. What is the reason for so short a list?',
+    options: [
+      'Each URL that may be called slows every request',
+      'These URLs can show sensitive facts about the app',
+      'Micrometer can count for only one URL at once',
+    ],
+    correct: 1,
+    explain: 'Spring Boot\'s docs warn that these URLs "may contain sensitive information". If anybody can reach the app, anybody can read what they show. So a team first decides who may call a URL before it puts that URL on the list. The list has nothing to do with speed, and Micrometer counts whatever the list says.',
+  },
+]);
+</script>
+</body>
+</html>

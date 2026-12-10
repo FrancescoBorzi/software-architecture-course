@@ -1,0 +1,223 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>A shared cache in front, the gateway and a CDN: Cheap Wins First, level 3</title>
+<link rel="stylesheet" href="../assets/style.css">
+<link rel="stylesheet" href="../assets/diagrams.css">
+</head>
+<body>
+<main>
+<header class="lesson-header">
+  <p class="kicker">Level 3, Cheap Wins First &middot; part 6 of 12 &middot; about 15 minutes</p>
+  <h1>A shared cache in front, the gateway and a CDN</h1>
+</header>
+<p class="steps" data-steps="3">You need this for: step 3 of level 3.</p>
+
+<h2>The problem: a browser's cache helps one visitor only</h2>
+<p>The app's responses can carry the header <code>Cache-Control</code>, which says who may keep a response and how long (<a href="05-http-caching.html">Part 5</a>). With it, Anna's browser can show Anna a response again without a new request.</p>
+<p>That does nothing for the next visitor. Bob's first request for the event list still travels to an instance. In a rush, thousands of visitors ask the same question in the same second, and each of their requests travels to an instance.</p>
+
+<h2>The idea: one kept response for everybody</h2>
+<p>The gateway sees every request anyway. So it can keep the responses that are the same for everybody, and hand them out without passing the request on. That makes the gateway a shared cache: one kept response goes to many visitors.</p>
+<p>Say the gateway keeps the event list for 5 seconds. In those 5 seconds, 100 requests for the event list arrive, with no cookies. Then at best only 1 of the 100 reaches an instance: the first one. The gateway's cache can answer the other 99.</p>
+<p>A few more than 1 may travel on. A request that arrives before the first response is back probably finds nothing kept yet. And the cookies matter: the section "Whose requests share a kept response" below says why.</p>
+
+<h2>How it works: a route with a cache filter</h2>
+<p>Ticket Drop's gateway is built with Spring Cloud Gateway, which comes with such a cache, <code>LocalResponseCache</code>. It is a filter: a step that a route runs on each request. The filter keeps the responses in the gateway's own memory.</p>
+<p>To use it, the gateway's <code>pom.xml</code> needs two more libraries, <code>caffeine</code> and <code>spring-boot-starter-cache</code> (the filter's documentation). That documentation also names a setting that switches the filter on, <code>local-response-cache.enabled</code>.</p>
+<p>The details below come from the documentation and the source code of Spring Cloud Gateway 5 in its WebFlux variant, checked in December 2026. The MVC variant has a filter with the same name: if your gateway is that variant, read <a href="https://docs.spring.io/spring-cloud-gateway/reference/spring-cloud-gateway-server-webmvc/filters/local-cache-response-filter.html">that filter's own page</a> first.</p>
+<p>The lines below show a route with this filter for another app: a web shop with the name <code>shop</code>, whose product pages are the same for everybody. In the lines, <code>&lt;prefix&gt;</code> stands for the settings prefix of the gateway's variant (<a href="../01-two-of-everything/05-one-address-for-many-instances.html">level 1, part 5</a>):</p>
+<pre><code>&lt;prefix&gt;.routes[0].id=product-pages
+&lt;prefix&gt;.routes[0].uri=lb://shop
+&lt;prefix&gt;.routes[0].predicates[0]=<mark>Path=/api/products/**</mark>
+&lt;prefix&gt;.routes[0].predicates[1]=Method=GET
+&lt;prefix&gt;.routes[0].filters[0]=<mark>LocalResponseCache=5s,50MB</mark></code></pre>
+<ul>
+  <li><code>uri=lb://shop</code>: where the route sends a request: to one of the shop's instances, picked by the load balancer.</li>
+  <li><p><code>predicates</code>: the conditions that a request must meet to take this route. Here the path must start with <code>/api/products/</code>, and the method must be <code>GET</code>.</p>
+  <p>The filter keeps only the responses to <code>GET</code> requests without a body (the filter's documentation). So the second predicate mainly makes clear that this route is for reads. Without it, a <code>POST</code> to that path would take this route too, and pass through uncached.</p></li>
+  <li><code>LocalResponseCache=5s,50MB</code>: keep each response of this route for 5 seconds, and use at most 50 MB of memory for all of them. Both numbers are examples.</li>
+</ul>
+<p><strong>The order of the routes counts.</strong> A gateway usually also has a route for everything else, with the predicate <code>Path=/**</code>. The gateway takes the first route that fits (<a href="https://github.com/spring-cloud/spring-cloud-gateway/blob/5.0.x/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/handler/RoutePredicateHandlerMapping.java">Spring Cloud Gateway's source code</a>, version 5.0), and <code>/**</code> fits every request. So a cache route must stand before that route. In the settings, a route with a lower index stands before a route with a higher one.</p>
+<p>The gateway picks the route once per request, by its predicates alone. A request that fits the cache route always takes it. When the cache has no response for the request, the request goes on to an instance through that same route. The cache then keeps the response that comes back.</p>
+<p>The filter also reads the header <code>Cache-Control</code>, in two ways (<a href="https://docs.spring.io/spring-cloud-gateway/reference/spring-cloud-gateway-server-webflux/gatewayfilter-factories/local-cache-response-filter.html">Spring Cloud Gateway's documentation</a>):</p>
+<ul>
+  <li>It keeps no response that says <code>no-store</code> or <code>private</code>. So a personal response is protected twice. First, the paths of a cache route can leave the personal responses out. Second, even a cache route that is too wide does not keep a personal response, because of its header.</li>
+  <li>When the app's response has a <code>max-age</code>, the filter rewrites it on each response that it hands out, to the seconds that its kept response has left. So a browser keeps the response no longer than the gateway does (<a href="10-how-stale-each-response-may-be.html">Part 10</a>).</li>
+</ul>
+
+<h2>Whose requests share a kept response</h2>
+<p>A shared cache normally finds a kept response by its address alone (<a href="https://developer.mozilla.org/en-US/docs/Web/HTTP/Guides/Caching">MDN, HTTP caching</a>). This gateway is stricter. It gives two requests the same kept response only when they ask for the same address and carry the same cookies (<a href="https://github.com/spring-cloud/spring-cloud-gateway/blob/5.0.x/spring-cloud-gateway-server-webflux/src/main/java/org/springframework/cloud/gateway/filter/factory/cache/keygenerator/CacheKeyGenerator.java">Spring Cloud Gateway's source code</a>, version 5.0).</p>
+<figure class="diagram">
+<svg viewBox="0 0 640 200" role="img" aria-labelledby="d2-title">
+  <title id="d2-title">Three kinds of request ask the gateway for the event list. The requests of a load test carry no cookies and share one kept list. Anna's requests carry her session cookie and get a kept list for Anna alone. Bob's requests carry his session cookie and get a kept list for Bob alone.</title>
+  <defs>
+    <marker id="d2-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" class="dg-arrow" />
+    </marker>
+  </defs>
+  <rect x="10" y="36" width="220" height="44" rx="4" class="dg-box" />
+  <text x="120" y="55" text-anchor="middle" class="dg-label">A load test</text>
+  <text x="120" y="72" text-anchor="middle" class="dg-muted">many requests, no cookies</text>
+  <rect x="10" y="84" width="220" height="44" rx="4" class="dg-box" />
+  <text x="120" y="103" text-anchor="middle" class="dg-label">Anna</text>
+  <text x="120" y="120" text-anchor="middle" class="dg-muted">her session cookie</text>
+  <rect x="10" y="132" width="220" height="44" rx="4" class="dg-box" />
+  <text x="120" y="151" text-anchor="middle" class="dg-label">Bob</text>
+  <text x="120" y="168" text-anchor="middle" class="dg-muted">his session cookie</text>
+
+  <path d="M 230 58 L 318 58" class="dg-line" marker-end="url(#d2-arrow)" />
+  <path d="M 230 106 L 318 106" class="dg-line" marker-end="url(#d2-arrow)" />
+  <path d="M 230 154 L 318 154" class="dg-line" marker-end="url(#d2-arrow)" />
+
+  <rect x="320" y="8" width="310" height="180" rx="4" class="dg-core" />
+  <text x="475" y="28" text-anchor="middle" class="dg-label">The gateway's cache</text>
+  <rect x="334" y="38" width="282" height="40" rx="4" class="dg-soft" />
+  <text x="475" y="63" text-anchor="middle" class="dg-good">one kept list for all of them</text>
+  <rect x="334" y="86" width="282" height="40" rx="4" class="dg-soft" />
+  <text x="475" y="111" text-anchor="middle" class="dg-text">a kept list for Anna alone</text>
+  <rect x="334" y="134" width="282" height="40" rx="4" class="dg-soft" />
+  <text x="475" y="159" text-anchor="middle" class="dg-text">a kept list for Bob alone</text>
+</svg>
+<figcaption>The gateway finds a kept response by the address and the cookies of the request. Requests without cookies share one kept event list. Anna and Bob each send a session cookie, so the gateway keeps one list for Anna and another one for Bob.</figcaption>
+</figure>
+<p>A load test that only browses does not have to log in, because Ticket Drop answers the event list without a login. So its requests carry no cookies.</p>
+<p>Ticket Drop's page first asks Anna to log in, and only then asks for the event list. From then on her browser sends her session cookie with every request. So the gateway answers from the list that it kept for Anna only when Anna herself asks again before that list's time is over.</p>
+<p>So for logged-in visitors, the gateway's cache probably saves the instances little work, because each visitor gets kept responses of their own. A cache in the app is not split by visitor: it keeps one result for everybody.</p>
+
+<h2>A CDN, by name</h2>
+<p>A CDN, a content delivery network, is a shared cache too, but outside your own system. It is a provider's group of servers, spread over many locations. They keep responses and serve each visitor from the server closest to that visitor (<a href="https://developer.mozilla.org/en-US/docs/Glossary/CDN">MDN</a>). So a personal response must say <code>private</code> or <code>no-store</code> for a CDN too, as for the gateway's cache (<a href="05-http-caching.html">Part 5</a>). Ticket Drop has no CDN.</p>
+
+<h2>The price, and the choices</h2>
+<ul>
+  <li><strong>One more place where a response is old.</strong> Say the app's cache and the gateway's cache each keep a response for 5 seconds. Then a response can wait up to 5 seconds in the app's cache, and then up to 5 more in the gateway's (<a href="10-how-stale-each-response-may-be.html">Part 10</a>).</li>
+  <li><strong>Nobody tells the gateway that a seat was sold.</strong> Its kept responses end only when their time is over.</li>
+  <li><p><strong>One cache or two.</strong> With a cache in the gateway and a cache in the app, the app's cache sees only the requests that the gateway's cache had no response for. For requests without cookies, the gateway's cache answers almost all of them, so the app's cache has little left to do.</p>
+  <p>For logged-in visitors, the app's cache probably does most of the work, and the gateway's cache little, because the gateway keeps a response for each visitor apart. So whether to keep one cache or both is a choice, and a measurement can back it (<a href="11-seeing-it-work.html">Part 11</a>).</p></li>
+</ul>
+
+<h2>Traps</h2>
+<ul>
+  <li>If the cache route stands after the route for <code>/**</code>, it is never taken: the gateway takes the first route that fits, and <code>/**</code> fits every request. The gateway probably reports nothing, because a route that no request takes is no error. Every request simply still reaches an instance.</li>
+</ul>
+
+<dl class="terms">
+  <dt>Gateway response cache, CDN</dt>
+  <dd>Shared caches in front of the instances: Spring Cloud Gateway's <code>LocalResponseCache</code> filter, or a CDN closer to the buyer.</dd>
+  <dt>Route predicate</dt>
+  <dd>A condition that a request must meet to take a route of the gateway, such as its path or its method. The gateway takes the first route whose predicates all fit.</dd>
+</dl>
+
+<details>
+  <summary>FAQ (1 question)</summary>
+  <p><strong>Is a lifetime of a few seconds not too short to help?</strong> No. In a rush, many requests for the same response arrive within those seconds, and only the first one travels on. Say the event list is asked 20 times a second, with no cookies, and the gateway keeps it for 5 seconds. Then, at best, 1 request in 100 reaches an instance.</p>
+</details>
+
+<h2>Check yourself</h2>
+<div id="quiz"></div>
+<p>Primary source: <a href="https://docs.spring.io/spring-cloud-gateway/reference/spring-cloud-gateway-server-webflux/gatewayfilter-factories/local-cache-response-filter.html">Spring Cloud Gateway, the LocalResponseCache filter</a>. It is one short page.</p>
+
+<hr>
+<footer class="lesson-footer">
+  <p>Previous: <a href="05-http-caching.html">HTTP caching, who may keep a response</a>. Next: <a href="07-a-read-replica.html">A read replica, a second Postgres that follows the first</a>. <a href="index.html">All parts of level 3</a>.</p>
+</footer>
+</main>
+<script src="../assets/quiz.js"></script>
+<script>
+renderQuiz('quiz', [
+{
+    q: 'A cache route is added to the gateway below the old route for /**. What happens?',
+    options: [
+      'The gateway refuses to start, and names the route',
+      'Both routes run, and every response is cached twice',
+      'Nothing is cached, and every request reaches an instance',
+    ],
+    correct: 2,
+    explain: 'The gateway takes the first route that fits. /** fits every request, so the cache route below it is never taken. Every request still reaches an instance, as before. A route that no request takes is no error, so the gateway starts as usual. And a request takes one route only, so nothing is cached twice.',
+  },
+  {
+    q: 'Say a test without cookies shows: of 100 requests for the event list, 1 reaches an instance. What does that say about logged-in visitors?',
+    options: [
+      'The same: the gateway treats every request alike',
+      'Little: the gateway keeps one response per visitor',
+      'Nothing: logged-in requests always skip the gateway\'s cache',
+    ],
+    correct: 1,
+    explain: 'The gateway finds a kept response by the address and the cookies of the request. Each logged-in visitor sends a session cookie of their own, so each gets kept responses of their own. Only requests without cookies share one. Logged-in requests do not skip the cache: they only share nothing with each other.',
+  },
+  {
+    q: 'A cache route of a web shop\'s gateway is too wide: it also covers the basket. The app sends the basket with "private, max-age=60". What does the gateway\'s cache filter do with that response?',
+    options: [
+      'It does not keep it, whatever the route',
+      'It keeps it for 60 seconds, as asked',
+      'It keeps it for the route\'s own lifetime',
+    ],
+    correct: 0,
+    explain: 'The filter reads Cache-Control, and it keeps no response that says no-store or private. The route does not overrule the header. So a personal response is protected twice: by a route that leaves its address out, and by its own header when the route is too wide.',
+  },
+  {
+    q: 'Say the gateway\'s cache keeps a response for 5 seconds, and the app sent it with "max-age=5". The gateway hands the response out when it is 3 seconds old. Which max-age does the browser get?',
+    options: [
+      '5: the full lifetime that the app once sent',
+      '3: the seconds that the kept response is old',
+      '2: the seconds that the kept response has left',
+    ],
+    correct: 2,
+    explain: 'On each response that it hands out, the filter rewrites max-age to the seconds that its kept response has left. So the browser keeps the response for 2 more seconds, and no longer than the gateway does. The 3 seconds are its age, not the time that it has left.',
+  },
+  {
+    q: 'A seat is sold, and the app removes the seat map from its own cache at once. One second earlier, the gateway\'s cache kept the old map, for 5 seconds. What do visitors without cookies get in the next seconds?',
+    options: [
+      'The new map, because the app told the gateway',
+      'The old map, until the gateway\'s time is over',
+      'The new map, because the app\'s cache is empty',
+    ],
+    correct: 1,
+    explain: 'Nobody tells the gateway that a seat was sold. Its kept responses end only when their time is over. Until then, a request that fits never reaches the app, so the app\'s empty cache makes no difference.',
+  },
+  {
+    q: 'A route has the predicates Path=/api/products/** and Method=GET. A POST to /api/products/7 arrives. Does it take this route?',
+    options: [
+      'No: every predicate of a route must fit',
+      'Yes: the path fits, and one is enough',
+      'Yes: but the cache filter then refuses it',
+    ],
+    correct: 0,
+    explain: 'A request takes a route only when all the route\'s predicates fit. Here the path fits and the method does not. So the gateway looks further, and takes the first later route whose predicates all fit, such as a route for /**.',
+  },
+  {
+    q: 'A gateway\'s cache stands in front of a cache in the app. Which requests does the app\'s cache see?',
+    options: [
+      'Only those that the gateway\'s cache has just answered',
+      'Only those that the gateway\'s cache could not answer',
+      'Only those that ask for one visitor\'s own response',
+    ],
+    correct: 1,
+    explain: 'A request that the gateway\'s cache answers never reaches an instance. So the app\'s cache sees only what is left: the requests that the gateway\'s cache had no response for. That is why the second cache may have little to do, and why keeping both is a choice.',
+  },
+  {
+    q: 'Say the app\'s cache keeps the event list for 5 seconds. A team adds a cache in the gateway that keeps it for 5 seconds too. What happens to the oldest list that a visitor can get?',
+    options: [
+      'It stays the same: the two lifetimes overlap',
+      'It gets fresher: the gateway asks more often',
+      'It gets older: up to 5 seconds more',
+    ],
+    correct: 2,
+    explain: 'The gateway\'s cache is one more place where a response waits. It may fetch a list that the app\'s cache has already kept for almost 5 seconds, and keep it for 5 more. So the two lifetimes add up: that is the price of the second cache. The gateway does not ask more often: it asks less often, because it answers from what it kept.',
+  },
+  {
+    q: 'What sets a CDN apart from the cache in the gateway?',
+    options: [
+      'It is outside your system, close to visitors',
+      'It keeps personal responses apart for each visitor',
+      'It needs no header to decide what stays',
+    ],
+    correct: 0,
+    explain: 'A CDN is a provider\'s group of servers, spread over many locations, and each visitor is served from the server closest to them. It is a shared cache like the gateway\'s: it reads the same header, and a personal response must say private or no-store there too.',
+  },
+]);
+</script>
+</body>
+</html>

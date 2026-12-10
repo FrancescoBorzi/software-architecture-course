@@ -1,0 +1,221 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Load estimation, from one visitor to requests per second: Two of Everything, level 1</title>
+<link rel="stylesheet" href="../assets/style.css">
+<link rel="stylesheet" href="../assets/diagrams.css">
+</head>
+<body>
+<main>
+<header class="lesson-header">
+  <p class="kicker">Level 1, Two of Everything &middot; part 1 of 9 &middot; about 16 minutes</p>
+  <h1>Load estimation, from one visitor to requests per second</h1>
+</header>
+<p class="steps" data-steps="1">You need this for: step 1 of level 1.</p>
+
+
+<h2>The problem: how many requests come on Friday?</h2>
+<p>Ticket Drop sells seats for concerts. Today it has ten visitors a day. On Friday at 10:00 a band puts 200 seats on sale, and ten thousand people arrive at the same moment. The NexEd page calls that moment the drop.</p>
+<p>Can the app carry the drop? Nobody can say without a number. The number that matters is the <strong>load</strong>: how many requests per second the app gets. A request is one call from a browser to the app, such as "give me the seat map". One visit to a page is usually several requests.</p>
+<p>The load of Friday cannot be measured, because Friday has not happened yet. So it is estimated.</p>
+
+<h2>The idea: start with one visitor</h2>
+<p>The NexEd page gives the first step: "Start with one person, not with a server." Not with a server means: not with how many requests one server can carry. That comes later, and it is measured. So first ask what one visitor does in the first minute of the drop, and count the requests. Then ask how many visitors do that, and in how many seconds they arrive.</p>
+<p>The result is a <strong>load estimate</strong>. Its formula multiplies the visitors by the requests of one visitor, and divides that by the seconds in which the visitors arrive.</p>
+<p>For Ticket Drop, the numbers of the formula are yours to find. So the example on this page is about another shop: a web shop that starts a sale at 10:00. Every number in the example is made up.</p>
+<figure class="diagram">
+<svg viewBox="0 0 640 100" role="img" aria-labelledby="d1-title">
+  <title id="d1-title">An example for a web shop's sale: 30,000 shoppers times 12 requests each, divided by 180 seconds of arrival, is 2,000 requests per second.</title>
+  <rect x="8" y="14" width="132" height="58" rx="4" class="dg-box" />
+  <text x="74" y="40" text-anchor="middle" class="dg-label">30,000</text>
+  <text x="74" y="58" text-anchor="middle" class="dg-muted">shoppers</text>
+  <text x="158" y="48" text-anchor="middle" class="dg-label">×</text>
+  <rect x="176" y="14" width="120" height="58" rx="4" class="dg-box" />
+  <text x="236" y="40" text-anchor="middle" class="dg-label">12</text>
+  <text x="236" y="58" text-anchor="middle" class="dg-muted">requests each</text>
+  <text x="314" y="48" text-anchor="middle" class="dg-label">÷</text>
+  <rect x="332" y="14" width="120" height="58" rx="4" class="dg-box" />
+  <text x="392" y="40" text-anchor="middle" class="dg-label">180</text>
+  <text x="392" y="58" text-anchor="middle" class="dg-muted">seconds of arrival</text>
+  <text x="470" y="48" text-anchor="middle" class="dg-label">=</text>
+  <rect x="488" y="14" width="144" height="58" rx="4" class="dg-core" />
+  <text x="560" y="40" text-anchor="middle" class="dg-accent">2,000</text>
+  <text x="560" y="58" text-anchor="middle" class="dg-muted">requests per second</text>
+  <text x="320" y="92" text-anchor="middle" class="dg-muted">an example for a web shop that starts a sale: every number is made up</text>
+</svg>
+<figcaption>This is an example estimate for a web shop that starts a sale. Say 30,000 shoppers come for the sale. Say each shopper sends 12 requests in the first minute after arriving: the start page, the sale's page, a few products, the basket and the payment. So the shoppers send 360,000 requests. Say all shoppers arrive within 3 minutes, which is 180 seconds. The estimate then counts all 360,000 requests in those 180 seconds: 2,000 requests per second. That is a little high, because the last shoppers still send requests after the 3 minutes. For a plan, a little too high is the safe side.</figcaption>
+</figure>
+
+<h2>The arrival window, and why an average hides the peak</h2>
+<p>The third number of the formula, the 180 seconds, has a name: the <strong>arrival window</strong>. It is the time in which the crowd shows up. In the example, the arrival window is 3 minutes.</p>
+<p>Take the same 360,000 requests and spread them over a whole day: that is about 4 requests per second. Put them all between 10:00 and 10:03: that is 2,000 per second. So the arrival window changes the result more than any other number.</p>
+<figure class="diagram">
+<svg viewBox="0 0 640 210" role="img" aria-labelledby="d2-title">
+  <title id="d2-title">A timeline from 08:00 to 20:00. Spread over the day, the requests of the example are about 4 per second: a flat line. Between 10:00 and 10:03 they are 2,000 per second: a tall spike.</title>
+  <rect x="147" y="34" width="6" height="134" class="dg-core" />
+  <text x="166" y="48" class="dg-accent">2,000 per second</text>
+  <text x="166" y="66" class="dg-muted">all 360,000 requests between 10:00 and 10:03</text>
+  <rect x="60" y="166" width="540" height="4" class="dg-soft" />
+  <text x="400" y="150" text-anchor="middle" class="dg-muted">the same requests spread over the day: about 4 per second</text>
+  <line x1="60" y1="170" x2="600" y2="170" class="dg-line" />
+  <text x="60" y="190" text-anchor="middle" class="dg-muted">08:00</text>
+  <text x="150" y="190" text-anchor="middle" class="dg-muted">10:00</text>
+  <text x="330" y="190" text-anchor="middle" class="dg-muted">14:00</text>
+  <text x="600" y="190" text-anchor="middle" class="dg-muted">20:00</text>
+</svg>
+<figcaption>The same 360,000 requests of the example, counted in two ways. Spread over the whole day, they are about 4 requests per second. All between 10:00 and 10:03, they are 2,000 requests per second. The second number is almost 500 times the first.</figcaption>
+</figure>
+<p>The 4 requests per second are the <strong>average load</strong>, and the 2,000 are the <strong>peak load</strong>. A system must carry its peak load, so a load estimate gives the peak load. The NexEd page says it like this: "Averages hide the moment that matters."</p>
+
+<h2>Several crowd sizes</h2>
+<p>An estimate for several crowd sizes shows how the load grows. The table below goes on with the web shop's example, for three sizes. In this estimate, the arrival window grows with the crowd: a bigger crowd takes longer to arrive. That is an assumption too.</p>
+<div class="table-scroll">
+<table>
+  <tr><th>Shoppers</th><th>Requests per shopper</th><th>Arrival window</th><th>Requests in all</th><th>Requests per second</th></tr>
+  <tr><td>300 (a normal day)</td><td>25</td><td>10 hours</td><td>7,500</td><td>about 0.2</td></tr>
+  <tr><td>30,000 (the sale)</td><td>12</td><td>3 minutes</td><td>360,000</td><td>2,000</td></tr>
+  <tr><td>300,000 (a bigger sale)</td><td>12</td><td>10 minutes</td><td>3,600,000</td><td>6,000</td></tr>
+</table>
+</div>
+<p>The requests per shopper are counted over two lengths of time. The 12 requests are what one shopper sends in the first minute after arriving at a sale. The 25 requests of a normal day are all that one shopper sends in that whole day.</p>
+<p>The row of the normal day is the only one with an average: its 7,500 requests are spread over the 10 hours in which shoppers come. On a day without a crowd, no moment is far busier than the others, so the average is a fair guess. That is an assumption too.</p>
+
+
+<h2>Say which assumption is the weakest</h2>
+<p>Every number in the formula is an assumption: a guess that is written down. A good estimate lists its assumptions, and shows its sums. The NexEd page asks for both: "Write down every assumption and the arithmetic." Then a later measurement can show which assumption was wrong.</p>
+<p>A good estimate also says which assumption the result depends on most. The NexEd page asks: "Which of your numbers is the hardest to guess, and what would change if it were ten times too high or too low?"</p>
+<p>The web shop's estimate for its sale rests on three numbers. Here is what happens to the 2,000 requests per second if one of them is wrong:</p>
+<ul>
+  <li><strong>The 30,000 shoppers.</strong> If twice as many come, the load is twice as high: 4,000 requests per second.</li>
+  <li><strong>The 12 requests of one shopper.</strong> If each shopper looks at many more products than guessed, 12 can become 36. Then the load is three times higher: 6,000 requests per second.</li>
+  <li><strong>The arrival window.</strong> If the 30,000 shoppers arrive within 30 seconds, and not within 3 minutes, the load is six times higher: 12,000 requests per second.</li>
+</ul>
+<p>Which number is the weakest differs from one estimate to the next. In your own estimate, that is yours to say, with what would change if you guessed it wrong.</p>
+
+<h2>What an estimate cannot say</h2>
+<p>The estimate says how many requests per second arrive. It does not say how many instances of the app are needed for them. An instance is one running app. To know how many instances are needed, somebody must measure how many requests per second one instance can carry. That is a measurement, not an estimate (level 2).</p>
+<p>So the estimate helps only a little at this point, but it does help. In the web shop's example, the sale brings 2,000 requests per second, against about 0.2 on a normal day: almost 10,000 times as many. An estimate for Ticket Drop shows a jump of that kind too, between a normal day with ten visitors and Friday at 10:00.</p>
+<p>That jump is why the NexEd page draws its conclusion: "One copy will not survive that". The page says "copy" for an instance. So the app must work as several instances. How many instances, the estimate cannot say.</p>
+
+<h2>Traps</h2>
+<ul>
+  <li>If a team divides the requests of a day by the seconds of a day, it gets the average load. For the web shop's sale, that average is almost 500 times too low, and the team plans far too small.</li>
+  <li>If a team takes the peak load as twice the average load, it plans far too small for a sale or a drop. Alex Xu's course on system design uses that rule in its example, which starts from the users of an ordinary day (the primary source below). A sale or a drop is no ordinary day: for the web shop's sale, the rule gives about 8 requests per second, and 2,000 arrive.</li>
+  <li>If a team reads the estimate as the load that the app can carry, it mixes up two things. The estimate is the load that arrives. The load that one instance can carry must be measured.</li>
+</ul>
+
+<dl class="terms">
+  <dt>Load estimate</dt>
+  <dd>A written guess of the peak load: visitors × requests per visitor ÷ seconds of the arrival window, with each assumption stated.
+    <span class="avoid">Also called: back-of-the-envelope estimate.</span></dd>
+  <dt>Arrival window</dt>
+  <dd>The time in which the crowd shows up. It turns a number of people into a rate: 10,000 visitors within one minute are a far higher load than the same visitors within a day.</dd>
+  <dt>Peak load and average load</dt>
+  <dd>The peak load is the number of requests per second in the busiest moment. The average load is all requests of a period, divided by its seconds. A system must carry its peak.</dd>
+</dl>
+
+<details>
+  <summary>FAQ (2 questions)</summary>
+  <p><strong>Why does the arrival window grow with the crowd?</strong> That is an assumption too: a bigger crowd takes longer to arrive. An estimate that keeps one arrival window for every size gets higher numbers. Both estimates are fine, as long as each one says which arrival window it took and why.</p>
+  <p><strong>Does a later level come back to the estimate?</strong> Yes. Level 2 measures how many requests per second the app really carries. Then it puts that measurement next to the estimate.</p>
+
+</details>
+
+<h2>Check yourself</h2>
+<div id="quiz"></div>
+<p>Primary source: <a href="https://bytebytego.com/courses/system-design-interview/back-of-the-envelope-estimation">Alex Xu, Back-of-the-envelope estimation</a>. Read its tips: round numbers, written assumptions, labelled units.</p>
+
+<hr>
+<footer class="lesson-footer">
+  <p>Next: <a href="02-a-race-for-one-seat.html">A race for one seat, and the update that checks and takes in one step</a>. <a href="index.html">All parts of level 1</a>.</p>
+</footer>
+</main>
+<script src="../assets/quiz.js"></script>
+<script>
+renderQuiz('quiz', [
+  {
+    q: 'A shop that is open day and night expects 50,000 visitors for a sale. Each visitor sends 12 requests in the first minute, and all visitors arrive within 2 minutes. About which load must the shop carry?',
+    options: [
+      'About 7 requests per second',
+      'About 14 requests per second',
+      'About 5,000 requests per second',
+    ],
+    correct: 2,
+    explain: '50,000 visitors times 12 requests is 600,000 requests. They arrive within the 120 seconds of the arrival window, so the peak load is 5,000 requests per second. Divided by the 86,400 seconds of a whole day, the same requests are about 7 per second. That is the average load, and it hides the peak. Twice that average, 14, is a rule for an ordinary day, not for a sale.',
+  },
+  {
+    q: 'An estimate for a sale says "about 2,000 requests per second", and nothing else. What is missing?',
+    options: [
+      'The number of instances for that load',
+      'The assumptions and the sums behind it',
+      'A load test that proves the number',
+    ],
+    correct: 1,
+    explain: 'An estimate is useful only with its assumptions and its sums written down, so that a later measurement can show which assumption was wrong. The number of instances cannot be known before one instance is measured. And a load test cannot prove a number about a day that has not happened yet.',
+  },
+  {
+    q: 'A team must estimate the load of a sale that has not happened yet. With which question does the estimate start?',
+    options: [
+      'How many requests can one server carry?',
+      'What does one visitor do, and when?',
+      'How many requests come on a day?',
+    ],
+    correct: 1,
+    explain: 'An estimate starts with one visitor: what that visitor does in the first minute, and how many requests that is. Then come the number of visitors, and the seconds in which they arrive. What one server can carry is a measurement, and it comes later. The requests of a whole day give an average, and an average hides the busiest moment.',
+  },
+  {
+    q: 'An estimate says: "30,000 visitors, 12 requests each: 360,000 requests." Which number is still missing before that is a load?',
+    options: [
+      'The seconds in which the visitors arrive',
+      'The number of instances that will run',
+      'The time the app takes per request',
+    ],
+    correct: 0,
+    explain: 'A load is a rate: requests divided by seconds. Without the arrival window, 360,000 requests can be about 4 per second, spread over a day, or 2,000 per second, within 3 minutes. The number of instances and the time of one request say what the app can carry. That is measured later, and it is no part of the load that arrives.',
+  },
+  {
+    q: 'A team is least sure about one number of its estimate: one visitor may send 8 requests, or 24. What does a good estimate do with those two numbers?',
+    options: [
+      'It takes 16, the middle of the two',
+      'It takes 8, the lower of the two',
+      'It gives both results, and names the doubt',
+    ],
+    correct: 2,
+    explain: 'A good estimate says which assumption the result depends on most, and what changes if that assumption is wrong: with 24 requests, the load is three times the load with 8. The middle hides that spread. And the lower number alone plans far too small, if the higher one turns out to be right.',
+  },
+  {
+    q: 'An estimate says that 2,000 requests per second will arrive. How many instances of the app does that load take?',
+    options: [
+      'Nobody can say before one instance is measured',
+      'Twenty, because one instance carries about a hundred',
+      'One, because the estimate is what it carries',
+    ],
+    correct: 0,
+    explain: 'The estimate is the load that arrives. How many requests per second one instance can carry is a measurement, and nobody has made it yet: "about a hundred" is a guess. And if a team reads the estimate as the load that the app can carry, it mixes up the two.',
+  },
+  {
+    q: 'An estimate takes an arrival window of 2 minutes for 20,000 visitors, and of 8 minutes for 200,000 visitors. What is that longer arrival window?',
+    options: [
+      'A mistake: each size needs one window',
+      'One more assumption, to be written down',
+      'A fact about how big crowds arrive',
+    ],
+    correct: 1,
+    explain: 'Nobody knows how fast a bigger crowd arrives, so the longer arrival window is no fact. It is an assumption too. An estimate may take it, or keep one arrival window for every size, which gives higher numbers. Both are fine, as long as the estimate says which arrival window it took and why.',
+  },
+  {
+    q: 'An estimate has a row for a normal day with a few visitors, and a row for a sale. For which row is the average load a fair guess?',
+    options: [
+      'The normal day: no crowd comes at once',
+      'The sale: more requests make an average exact',
+      'Both rows: averages are what the servers carry',
+    ],
+    correct: 0,
+    explain: 'On a day without a crowd, no moment is far busier than the others, so the requests of the day, divided by the hours in which visitors come, are a fair guess. That is an assumption too. For a sale, the average hides the peak, however many requests there are. And a system must carry its peak load, not its average.',
+  },
+]);
+</script>
+</body>
+</html>

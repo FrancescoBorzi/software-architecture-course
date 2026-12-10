@@ -1,0 +1,221 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>A metric line and PromQL, asking Prometheus a question: Why Is It Slow?, level 2</title>
+<link rel="stylesheet" href="../assets/style.css">
+<link rel="stylesheet" href="../assets/diagrams.css">
+</head>
+<body>
+<main>
+<header class="lesson-header">
+  <p class="kicker">Level 2, Why Is It Slow? &middot; part 5 of 10 &middot; about 14 minutes</p>
+  <h1>A metric line and PromQL, asking Prometheus a question</h1>
+</header>
+<p class="steps" data-steps="2">You need this for: step 2 of level 2.</p>
+
+
+<h2>The problem: thousands of numbers, and one question</h2>
+<p>Prometheus is the tool that fetches the metrics of every instance and of the gateway, on a timer, and stores them (<a href="04-prometheus-and-grafana.html">Part 4</a>). After a few minutes it holds thousands of numbers.</p>
+<p>You have one question, for example: how many requests a second does the shop get right now? To ask that question, you first have to know what one stored number looks like.</p>
+
+<h2>First: one line of metrics</h2>
+<p>An instance shows its metrics as plain text. A line that holds a number could read:</p>
+<pre><code>http_server_requests_seconds_count{…,status="200",<mark>uri="/api/events"</mark>} 400</code></pre>
+<ul>
+  <li><code>http_server_requests_seconds_count</code>: the metric's name. It counts the HTTP requests that the app responded to. The name holds <code>seconds</code> because the same metric writes more lines than this one: next to this count, other lines add up how long those requests took, in seconds.</li>
+  <li>The part between the braces holds the <strong>labels</strong>. They say which requests this line counts. The label <code>uri</code> picks the requests for the event list, <code>/api/events</code>. The label <code>status</code> picks those that ended with status 200. The <code>…</code> stands for more labels.</li>
+  <li><code>400</code>: the value. The instance handled 400 such requests since it started. This metric is a counter: a number that only goes up.</li>
+</ul>
+<p>Another endpoint or another status has a line of its own. The names in a line, such as <code>http_server_requests_seconds_count</code> or <code>uri</code>, come from the library that writes the line: here Micrometer, the library that counts inside a Spring Boot app (<a href="01-metrics.html">Part 1</a>). Prometheus fixes the format of a line, not the names in it.</p>
+<p>When Prometheus stores a line, it adds two labels of its own (<a href="https://prometheus.io/docs/concepts/jobs_instances/">Prometheus, Jobs and instances</a>):</p>
+<ul>
+  <li><code>job</code>: the name of the job that the line came from. A job is a named group of addresses in Prometheus's settings file (<a href="04-prometheus-and-grafana.html">Part 4</a>).</li>
+  <li><code>instance</code>: the host and the port that it came from, such as <code>host.docker.internal:3000</code>. The host <code>host.docker.internal</code> is the laptop's name inside Docker (<a href="04-prometheus-and-grafana.html">Part 4</a>).</li>
+</ul>
+<figure class="diagram">
+<svg viewBox="0 0 640 170" role="img" aria-labelledby="d6-title">
+  <title id="d6-title">One line of metrics taken apart. The name, http_server_requests_seconds_count, says what is counted. The labels, uri and status, say which requests. The value, 400, is the count. When Prometheus stores the line, it adds two labels: job, with the name of the job, and instance, with the host and the port.</title>
+  <rect x="10" y="26" width="250" height="34" rx="4" class="dg-box" />
+  <text x="135" y="47" text-anchor="middle" class="dg-mono">http_server_requests_seconds_count</text>
+  <text x="135" y="80" text-anchor="middle" class="dg-muted">the name: what is counted</text>
+
+  <rect x="270" y="26" width="270" height="34" rx="4" class="dg-core" />
+  <text x="405" y="47" text-anchor="middle" class="dg-mono">uri="/api/events"  status="200"</text>
+  <text x="405" y="80" text-anchor="middle" class="dg-muted">the labels: which requests</text>
+
+  <rect x="550" y="26" width="80" height="34" rx="4" class="dg-box" />
+  <text x="590" y="47" text-anchor="middle" class="dg-mono">400</text>
+  <text x="590" y="80" text-anchor="middle" class="dg-muted">the count</text>
+
+  <rect x="270" y="112" width="270" height="34" rx="4" class="dg-soft" />
+  <text x="405" y="133" text-anchor="middle" class="dg-mono">job="…"  instance="…:3000"</text>
+  <text x="258" y="133" text-anchor="end" class="dg-muted">added by Prometheus when it stores the line</text>
+</svg>
+<figcaption>This is one line of an instance's metrics, taken apart. The name, <code>http_server_requests_seconds_count</code>, says what is counted. The labels <code>uri</code> and <code>status</code> say which requests the line counts. The value, 400, is the count. When Prometheus stores the line, it adds two labels of its own, <code>job</code> and <code>instance</code>. They say where the line came from.</figcaption>
+</figure>
+<p>With the labels <code>job</code> and <code>instance</code>, a query can ask for one instance, or for all of them together.</p>
+
+<h2>PromQL: the query language</h2>
+<p><strong>PromQL</strong> is the query language of Prometheus: you ask for numbers by their name and their labels.</p>
+<p>The example below is not from Ticket Drop. It is from another shop: a web shop that sells books. Say its apps count their requests in a counter called <code>http_requests_total</code>, the counter of the examples in Prometheus's own docs (<a href="https://prometheus.io/docs/prometheus/latest/querying/examples/">Prometheus, Query examples</a>). Each line of that counter has a label <code>path</code> for the endpoint. And Prometheus fetches the web shop's instances as a job called <code>webshop</code>.</p>
+<p>This query asks how many requests a second each endpoint of the web shop gets. An endpoint is one address of an API, such as <code>/books/{id}</code>, the address that returns one book:</p>
+<pre><code>sum by (path) (
+  <mark>rate</mark>(http_requests_total{job="webshop"}[1m])
+)</code></pre>
+<p>Read it from the inside out:</p>
+<ul>
+  <li><code>http_requests_total{job="webshop"}</code>: the counters of handled requests, only those from the job <code>webshop</code>. The part between the braces is a filter: it keeps only the lines whose label <code>job</code> is <code>webshop</code>. So the query takes the lines of every instance of the web shop.</li>
+  <li><code>rate(…[1m])</code>: how fast each counter grew over the last minute, in requests per second. Each request adds one to the counter. So how fast the counter grows is the number of requests a second: the traffic.</li>
+  <li><code>sum by (path)</code>: adds up all lines with the same <code>path</code>, whatever their other labels, such as <code>instance</code>. So the instances are added up, separately for each endpoint. It works like <code>GROUP BY</code> in SQL.</li>
+</ul>
+<p>The result is one number for each endpoint: for example, 500 requests a second for the web shop's page of a book.</p>
+<p>Without <code>by (path)</code>, the query <code>sum(rate(http_requests_total{job="webshop"}[1m]))</code> adds all lines into one number: the traffic of the whole web shop. So traffic can be drawn in two ways: as one line for the whole shop, or as one line for each endpoint.</p>
+<p>A query for Ticket Drop is read the same way.</p>
+<p>Nobody has to know PromQL's functions by heart, because an AI agent or the docs can write a query. But you must be able to read one. Which requests does it count? Over which span of time? And over what does it add them up?</p>
+
+
+<h2>Where to run a query</h2>
+<ul>
+  <li><strong>Prometheus's own web page:</strong> type a query and see what comes back. It is the place to try a query.</li>
+  <li><strong>A Grafana panel:</strong> a panel is one graph on a dashboard. It holds a query and draws the result (<a href="07-a-dashboard-from-files.html">Part 7</a>).</li>
+</ul>
+
+<h2>Traps</h2>
+<ul>
+  <li>If a query leaves out <code>rate</code>, the graph shows the raw counter. The counter's line only climbs, until the app restarts: then it drops to zero (<a href="01-metrics.html">Part 1</a>).</li>
+  <li><p>If a graph of errors is empty, that does not prove that nothing fails. Each status has a line of its own. So a line for a failed request probably appears only after a first request has failed. Until then, a query for failed requests finds no line, and its graph says "No data".</p>
+  <p>If a query has a wrong filter, its graph is empty in the same way. The filter matches no line, so the query returns nothing. An empty result is a valid result, so probably no error shows.</p></li>
+</ul>
+
+<dl class="terms">
+  <dt>Label</dt>
+  <dd>A name with a value on a metric line, such as <code>uri="/api/events"</code>. The labels say which requests the line counts. Prometheus adds <code>job</code> and <code>instance</code>, which say where the line came from.</dd>
+  <dt>PromQL</dt>
+  <dd>Prometheus's query language. A query picks metrics by name and labels, and can add them up or ask how fast they grow.</dd>
+</dl>
+
+<details>
+  <summary>FAQ (2 questions)</summary>
+  <p><strong>How long must the time window in <code>rate</code> be?</strong> To work out how fast a counter grows, <code>rate</code> needs several fetched values of it. Grafana's docs describe a time window for <code>rate</code> that is large enough to hold "at least four scrape samples" (<a href="https://grafana.com/docs/grafana/latest/datasources/prometheus/template-variables/">Grafana, Prometheus template variables</a>). A scrape sample is one fetched value.</p>
+  <p>Say Prometheus fetches every 15 seconds. Four fetches then take one minute, so a window of one minute, <code>[1m]</code>, is the shortest that fits. With a shorter interval between the fetches, the window can be shorter too.</p>
+  <p><strong>Do the later levels keep your dashboard's queries?</strong> The dashboard stays and grows. When the app is split into services at level 5, a query may need other labels. It is still read in the same way.</p>
+</details>
+
+<h2>Check yourself</h2>
+<div id="quiz"></div>
+<p>Primary source: <a href="https://prometheus.io/docs/prometheus/latest/querying/basics/">Prometheus, Querying basics</a>. Read the first half, up to "Range Vector Selectors".</p>
+
+<hr>
+<footer class="lesson-footer">
+  <p>Previous: <a href="04-prometheus-and-grafana.html">Prometheus and Grafana, fetch, store and draw</a>. Next: <a href="06-saturation.html">Saturation, the connection pool, CPU and memory</a>. <a href="index.html">All parts of level 2</a>.</p>
+</footer>
+</main>
+<script src="../assets/quiz.js"></script>
+<script>
+renderQuiz('quiz', [
+  {
+    q: 'The metrics URL of a shop shows two lines: orders_total{status="paid"} 250 and orders_total{status="open"} 40. How many orders did the shop count?',
+    options: [
+      '250: the first line holds the total',
+      '290: each line counts its own orders',
+      '40: the last line is the newest',
+    ],
+    correct: 1,
+    explain: 'The labels say which orders a line counts. Another status has a line of its own, and no line holds a total. So the whole is the sum of the lines: that is what sum does in a query. The order of the lines says nothing about time.',
+  },
+  {
+    q: 'The settings file of Prometheus names two groups of addresses: the three instances, and the gateway. A graph must show only the lines that came from the gateway. Which label picks them?',
+    options: [
+      'The label uri',
+      'The label job',
+      'The label status',
+    ],
+    correct: 1,
+    explain: 'When Prometheus stores a line, it adds two labels that say where the line came from. The label job holds the name of the group of addresses, and the label instance the host and the port. The labels uri and status come from the library that wrote the line: they say which requests the line counts, not where it came from.',
+  },
+  {
+    q: 'A graph draws the counter of handled requests with no rate. What does its line do during a quiet night?',
+    options: [
+      'It stays flat at a high number',
+      'It falls slowly back down to zero',
+      'It shows zero requests for every second',
+    ],
+    correct: 0,
+    explain: 'A counter only goes up. With no new requests it stays where it is: it does not fall. Only rate turns it into requests per second, which is zero on a quiet night.',
+  },
+  {
+    q: 'What does sum by (path) around a rate of a request counter give?',
+    options: [
+      'One number per instance, the endpoints added up',
+      'One number per endpoint, the instances added up',
+      'One number in all, for the whole shop',
+    ],
+    correct: 1,
+    explain: 'sum adds the lines up, and by (path) keeps them apart per endpoint, like GROUP BY in SQL. So the instances are added up for each endpoint. The endpoints are not added together, and the instances are not kept apart.',
+  },
+  {
+    q: 'An agent writes a query for a graph of traffic. The graph shows 150 requests a second, but the load test sends 450 to a shop of three instances. Which reading of the query explains that best?',
+    options: [
+      'The query adds the three instances up twice',
+      'The query uses rate, which always shows less',
+      'The query picks one instance, not all three',
+    ],
+    correct: 2,
+    explain: 'A query can be valid and still answer another question. Here it counts the requests of one instance, a third of the traffic, where the graph should show all three. No error says so, and the graph draws a line all the same. So read the query: which requests does it count, over which span of time, and over what does it add them up?',
+  },
+  {
+    q: 'A graph of errors says "No data". What does that prove?',
+    options: [
+      'No request failed: an empty graph means zero',
+      'It cannot tell: wrong filters look the same',
+      'The app is down: it shows no lines',
+    ],
+    correct: 1,
+    explain: 'An empty graph has more than one cause. A query for failed requests can find no line until a first request fails. But a query with a wrong filter returns nothing in the same way, and no error says that the filter is wrong. So check the query before you trust an empty graph. If the app were down, its other graphs would be empty too.',
+  },
+  {
+    q: 'A developer wants to try a new query before it goes into a dashboard. Where is the place for that?',
+    options: [
+      'The settings file with the addresses',
+      'The metrics URL of one instance',
+      'The web page of Prometheus itself',
+    ],
+    correct: 2,
+    explain: 'On the web page of Prometheus you type a query and see what comes back. A panel in Grafana then holds the query and draws its result. The settings file holds addresses, not queries. The metrics URL of an instance shows only the current lines of that one instance, and answers no queries.',
+  },
+  {
+    q: 'Prometheus fetches every 15 seconds. A query uses rate with a window of 15 seconds. What is wrong with that?',
+    options: [
+      'The window holds too few fetched values',
+      'Nothing: the window matches the fetches exactly',
+      'The window must be shorter than that',
+    ],
+    correct: 0,
+    explain: 'To work out how fast a counter grew, rate needs several fetched values inside its window. The docs of Grafana use a window that holds at least four of them. At one fetch every 15 seconds, that is a window of at least one minute. One value alone says nothing about growth, and a shorter window holds even fewer values.',
+  },
+  {
+    q: 'A graph draws a counter as it is. In the middle of the day, its line drops to zero and then climbs again. What happened?',
+    options: [
+      'The app restarted, and its counts began again',
+      'The traffic stopped for a moment at noon',
+      'Prometheus lost all the numbers of that moment',
+    ],
+    correct: 0,
+    explain: 'A counter only goes up, until the app restarts: then it starts from zero again. A stop in the traffic would leave the line flat, not drop it to zero. Lost numbers would leave a gap in the line. This is one more reason to draw a counter through rate.',
+  },
+  {
+    q: 'A PHP app and a Spring Boot app both show their metrics for Prometheus. Must their request counters have the same name?',
+    options: [
+      'Yes: Prometheus fixes the name of every metric',
+      'No: the library that writes them picks names',
+      'Yes: Grafana needs one name for all apps',
+    ],
+    correct: 1,
+    explain: 'Prometheus fixes the format of a line, not the names in it. The names of a metric and of its labels come from the library that writes the line. So a query must use the names that the app at hand really shows at its metrics URL. Grafana draws what a query returns: it needs no names of its own.',
+  },
+]);
+</script>
+</body>
+</html>

@@ -1,0 +1,202 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>A read replica, a second Postgres that follows the first: Cheap Wins First, level 3</title>
+<link rel="stylesheet" href="../assets/style.css">
+<link rel="stylesheet" href="../assets/diagrams.css">
+</head>
+<body>
+<main>
+<header class="lesson-header">
+  <p class="kicker">Level 3, Cheap Wins First &middot; part 7 of 12 &middot; about 14 minutes</p>
+  <h1>A read replica, a second Postgres that follows the first</h1>
+</header>
+<p class="steps" data-steps="4">You need this for: step 4 of level 3.</p>
+
+<h2>The problem: three instances, one database</h2>
+<p>Ticket Drop runs three instances of the app, but only one Postgres. Every read that the caches do not answer lands there, next to every hold and every payment.</p>
+<p>Why not run more Postgres servers, as with the instances? An instance is easy to multiply, because it can stop without losing anything that matters. The seats and the holds are in Postgres. And since level 1, a login no longer lives in one instance's own memory.</p>
+<p>But a database is where everything is kept. Say two Postgres servers each took writes. Anna holds seat 12 on one server, and Bob holds seat 12 on the other, in the same second. Each server says yes, because neither has seen the other's hold yet. Now two buyers have seat 12.</p>
+
+<h2>The idea: one database decides, a second one follows it</h2>
+<p>One Postgres stays in charge. It is called the <strong>primary</strong>, and it takes every write.</p>
+<p>A second Postgres, the <strong>replica</strong>, gets every change from the primary and makes the same change in its own tables. So when the primary marks seat 12 as sold, the replica marks seat 12 as sold too, a moment later. Postgres calls this replaying: the replica replays the primary's changes. The replica answers reads, and nothing else.</p>
+<p>How does the replica get the changes? The primary writes each change, such as "seat 12 is sold", to a log, in order. It sends that log to the replica.</p>
+<figure class="diagram">
+<svg viewBox="0 0 640 210" role="img" aria-labelledby="d3-title">
+  <title id="d3-title">The primary takes every write and writes every change to its log, in order. It sends each new piece of the log to the replica. The replica replays the same log on its own tables and answers reads only. The last piece of the log, which the replica has not replayed yet, is the lag.</title>
+  <defs>
+    <marker id="d3-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" class="dg-arrow" />
+    </marker>
+  </defs>
+  <rect x="10" y="24" width="150" height="62" rx="10" class="dg-box" />
+  <text x="85" y="50" text-anchor="middle" class="dg-label">The primary</text>
+  <text x="85" y="69" text-anchor="middle" class="dg-muted">takes every write</text>
+  <rect x="190" y="38" width="440" height="34" rx="2" class="dg-soft" />
+  <text x="202" y="60" class="dg-text">its log: every change, in order</text>
+  <text x="630" y="28" text-anchor="end" class="dg-muted">its newest change</text>
+
+  <path d="M 370 72 L 370 142" class="dg-line dg-dashed" marker-end="url(#d3-arrow)" />
+  <text x="380" y="112" class="dg-muted">sends each new piece of the log</text>
+
+  <rect x="10" y="130" width="150" height="62" rx="10" class="dg-core" />
+  <text x="85" y="156" text-anchor="middle" class="dg-label">The replica</text>
+  <text x="85" y="175" text-anchor="middle" class="dg-muted">answers reads only</text>
+  <rect x="190" y="144" width="350" height="34" rx="2" class="dg-soft" />
+  <text x="202" y="166" class="dg-text">the same log, replayed on its own tables</text>
+  <rect x="540" y="144" width="90" height="34" rx="2" class="dg-box-bad" />
+  <text x="585" y="166" text-anchor="middle" class="dg-bad">the lag</text>
+  <text x="585" y="198" text-anchor="middle" class="dg-muted">not replayed yet</text>
+</svg>
+<figcaption>The primary writes every change to its log and sends each new piece of the log to the replica. The replica replays the log: it makes the same changes in its own tables. The piece of the log that it has not replayed yet is the lag.</figcaption>
+</figure>
+
+<h2>How a replica is made, and how it follows the primary</h2>
+<p>Postgres has replication built in. From an empty replica, it goes like this:</p>
+<ol>
+  <li>The primary writes every change to a log first, before it changes its tables. That log is the <strong>write-ahead log</strong>, the WAL (<a href="https://www.postgresql.org/docs/current/wal-intro.html">PostgreSQL docs, Write-Ahead Logging</a>).</li>
+  <li>The new replica first fetches the primary's whole database, with the Postgres tool <code>pg_basebackup</code>. This is called a base backup, and it happens once. A backup alone follows nobody. The new server must also be told that it follows another server, and where that primary is. <code>pg_basebackup</code> can write those settings for it (<a href="https://www.postgresql.org/docs/current/app-pgbasebackup.html">PostgreSQL docs, pg_basebackup</a>).</li>
+  <li>From then on, the primary sends the replica each new piece of its log. The replica replays that piece: it makes the same changes in its own tables. This is called streaming replication.</li>
+  <li>While it replays the log, the replica also answers queries, but only reads: its connections "are strictly read-only" (<a href="https://www.postgresql.org/docs/current/hot-standby.html">PostgreSQL docs, Hot Standby</a>). Postgres calls a server that follows another one a standby. A standby that also answers reads while it replays the log is called a hot standby.</li>
+</ol>
+<p>To fetch the backup and the log, the replica logs in to the primary as a database user that has the privilege <code>REPLICATION</code> (<a href="https://www.postgresql.org/docs/current/warm-standby.html">PostgreSQL docs, Log-Shipping Standby Servers</a>). The primary must also allow that login. Its file <code>pg_hba.conf</code> lists who may connect to it, and how. One line there must let this user connect for replication (same page).</p>
+
+<h2>The choice: the replica is a moment behind</h2>
+<p>When Anna pays, the primary commits her payment and answers her. It does not wait for the replica. The replica has the change a moment later: "typically under one second", as long as it can keep up with the load (<a href="https://www.postgresql.org/docs/current/warm-standby.html#STREAMING-REPLICATION">PostgreSQL docs, Streaming Replication</a>).</p>
+<p>That gap is the <strong>replication lag</strong>. Replication without waiting is called asynchronous, and it is Postgres's default.</p>
+<p>The other way is synchronous replication. At each commit, the primary then waits until the replica confirms that the change is in the replica's own log. So every write gets slower, by at least the trip to the replica and back (same page, Synchronous Replication).</p>
+<p>Even with synchronous replication, a read on the replica can be a moment old. A synchronous commit waits, by default, until the change is in the replica's log, not until the replica has replayed it into its tables. A setting can make it wait for the replay too (same page). Each write then probably waits longer still.</p>
+<p>So the primary and the replica do not agree at every moment. While holds and payments go on, the replica shows seat 12 as it was a moment ago. A moment after the writes stop, the two agree. That is called <strong>eventual consistency</strong>.</p>
+<p>A replica gives you room for more reads, and nothing else. It refuses writes, so it can take no hold and no payment (<a href="12-what-caches-and-a-replica-cannot-scale.html">Part 12</a>). And every result that it returns can be a moment old. <a href="08-reads-on-the-replica.html">Part 8</a> is about which reads can live with that.</p>
+
+<h2>Traps</h2>
+<ul>
+  <li><p>If the second Postgres is started from the same schema and seed files as the primary, with no replication, it is not a replica. It never gets a change from the primary. Such a Postgres starts with the same events and seats, so it answers reads and looks right until the first seat is sold. Then it never shows that seat as sold.</p>
+  <p>A real replica answers true to the query <code>select pg_is_in_recovery()</code> (<a href="https://www.postgresql.org/docs/current/functions-admin.html">PostgreSQL docs, System Administration Functions</a>). "In recovery" means that the server is replaying a log. A replica stays in recovery for as long as it follows its primary.</p></li>
+</ul>
+
+<dl class="terms">
+  <dt>Primary and replica</dt>
+  <dd>The primary takes every write. The replica, a second Postgres, replays the primary's changes: it makes the same changes in its own tables. It answers reads that may be a little old.</dd>
+  <dt>Write-ahead log (WAL)</dt>
+  <dd>The log in which Postgres writes every change before it changes the tables. A replica follows the primary by replaying this log: it makes the same changes in its own tables.</dd>
+  <dt>Replication lag</dt>
+  <dd>How far the replica runs behind the primary. Zero when nothing changes; it grows when the replica cannot keep up.</dd>
+  <dt>Eventual consistency</dt>
+  <dd>Two stores of the same data, such as a primary and its replica, do not agree at every moment, but they do a moment after the writes stop. Until then, reads may be a moment old.</dd>
+</dl>
+
+<details>
+  <summary>FAQ (1 question)</summary>
+  <p><strong>How far behind is the replica?</strong> Under a second, when it can keep up (PostgreSQL docs). <a href="11-seeing-it-work.html">Part 11</a> shows how to measure it, and how to put it on a graph.</p>
+</details>
+
+<h2>Check yourself</h2>
+<div id="quiz"></div>
+<p>Primary source: <a href="https://www.postgresql.org/docs/current/warm-standby.html">PostgreSQL, Log-Shipping Standby Servers</a>. Read "Streaming Replication" and "Synchronous Replication".</p>
+
+<hr>
+<footer class="lesson-footer">
+  <p>Previous: <a href="06-a-shared-cache-in-front.html">A shared cache in front, the gateway and a CDN</a>. Next: <a href="08-reads-on-the-replica.html">Reads on the replica, decisions on the primary</a>. <a href="index.html">All parts of level 3</a>.</p>
+</footer>
+</main>
+<script src="../assets/quiz.js"></script>
+<script>
+renderQuiz('quiz', [
+{
+    q: 'Anna pays, and the primary answers her. With Postgres\'s default replication, when does the replica have her payment?',
+    options: [
+      'At the same moment: a commit covers both',
+      'After the next base backup, once a day',
+      'A moment later: the primary did not wait',
+    ],
+    correct: 2,
+    explain: 'The default is asynchronous: the primary commits and answers without waiting for the replica. The replica replays the change a moment later. That gap is the replication lag. A base backup happens only once, when the replica is made.',
+  },
+  {
+    q: 'What would synchronous replication cost Ticket Drop?',
+    options: [
+      'Every hold and payment waits for the replica',
+      'Every read must then go to the primary',
+      'Every read on the replica then gets slower',
+    ],
+    correct: 0,
+    explain: 'With synchronous replication each commit waits until the replica confirms that it has the change in its log. So each hold and each payment gets slower, by at least the trip to the replica and back. The reads are not what pays: they can still go to the replica.',
+  },
+  {
+    q: 'A team starts a second Postgres from the same schema file and seed file as the first, and sends reads to it. What does that second Postgres do after the first sale?',
+    options: [
+      'It shows the seat as sold, a moment later',
+      'It keeps showing that seat as free, for good',
+      'It refuses reads until it has the sale too',
+    ],
+    correct: 1,
+    explain: 'Such a Postgres starts with the same rows, so it looks right. But the same files do not make it a replica: nothing sends it the first one\'s changes. After the first sale, the two disagree, and they stay that way. A real replica answers true to select pg_is_in_recovery().',
+  },
+  {
+    q: 'Say two Postgres servers both take writes. In the same second, Anna holds seat 12 on one of them, and Bob holds seat 12 on the other. What happens?',
+    options: [
+      'Bob is refused: the servers check each other first',
+      'Both holds wait until one server becomes the primary',
+      'Both holds succeed: neither server has seen the other',
+    ],
+    correct: 2,
+    explain: 'Each server decides with what it has, and neither has the other\'s hold yet. So each says yes, and two buyers have seat 12. That is why one database, the primary, takes every write, and the other one only follows it.',
+  },
+  {
+    q: 'A sale opens, with many holds and payments. A team adds a replica. Which of the sale\'s holds and payments can the replica take over?',
+    options: [
+      'None: a replica answers reads and refuses writes',
+      'Half of them: the two databases share writes',
+      'The payments: the primary keeps only the holds',
+    ],
+    correct: 0,
+    explain: 'A replica\'s connections are strictly read-only. A hold and a payment are writes, so each of them still goes to the primary. A replica gives room for more reads, and nothing else.',
+  },
+  {
+    q: 'After the base backup, how does a replica get the changes that the primary makes?',
+    options: [
+      'The replica copies the whole database again every single minute',
+      'The primary sends its log, and the replica replays it',
+      'The app writes each change to both of the databases',
+    ],
+    correct: 1,
+    explain: 'The primary writes every change to its write-ahead log, and sends the replica each new piece of that log. The replica replays the piece: it makes the same changes in its own tables. The base backup happens once. And the app writes to the primary only.',
+  },
+  {
+    q: 'A team switches to synchronous replication, so that a buyer always finds her own seat on the replica. Does that work with Postgres\'s default?',
+    options: [
+      'Yes: after each commit, the two servers always agree',
+      'Yes: but only for reads of the seat map',
+      'No: it waits for the log, not the replay',
+    ],
+    correct: 2,
+    explain: 'By default, a synchronous commit waits until the change is in the replica\'s log. The replica replays it into its tables a moment later, so a read there can still be a moment old. A setting can make the commit wait for the replay too, and each write then waits longer. So the two servers still agree only eventually: a moment after the writes stop.',
+  },
+  {
+    q: 'What does a hot standby do that a standby which only replays the log does not?',
+    options: [
+      'It takes writes when the primary is busy',
+      'It answers reads while it replays the log',
+      'It replays the log faster than the primary',
+    ],
+    correct: 1,
+    explain: 'A standby is a server that follows another one by replaying its log. A hot standby also answers queries while it does that, but only reads: its connections are strictly read-only. It never takes a write.',
+  },
+  {
+    q: 'A new replica needs the primary\'s backup and its log. Who starts the connection over which they travel?',
+    options: [
+      'The replica: it logs in to the primary',
+      'The primary: it logs in to each replica',
+      'The app: it carries the log to both',
+    ],
+    correct: 0,
+    explain: 'The replica logs in to the primary, as a database user that has the privilege to replicate, and the primary must allow that login. Then the primary sends its log over that connection. The app takes no part in it: it only writes to the primary.',
+  },
+]);
+</script>
+</body>
+</html>
