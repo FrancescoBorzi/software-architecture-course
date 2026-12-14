@@ -10,7 +10,7 @@
 <body>
 <main>
 <header class="lesson-header">
-  <p class="kicker">Level 4 &middot; 12 parts &middot; about 290 minutes</p>
+  <p class="kicker">Level 4 &middot; 12 parts &middot; about 343 minutes</p>
   <h1>Find the Seams</h1>
 </header>
 <div class="callout">
@@ -20,7 +20,7 @@
     <li><p><strong>The ideas:</strong> first, find the borders in the business. A team writes down what happens, and looks where a word such as "seat" changes its meaning.</p>
       <p>Then each area inside those borders becomes a module in the one app. A module owns its tables and hides its classes. A test checks that no module uses the classes that another module hides.</p>
       <p>A module can call another module. Or it can announce what happened, as a message called an event, and not know who listens. And one module, made only for this job, talks to the box office. That module translates between the box office's names and Ticket Drop's.</p></li>
-    <li><strong>The price:</strong> the code gets more classes and interfaces. Some facts may be stored twice, because a module may not read another module's tables. One more table notes each event for each module that listens for it, and marks the note as done when that module has handled it. So no event is lost when the app stops. With an event, the box office hears of a sale a moment after the sale. An event that failed is tried again, so the box office could hear of one sale twice: the app must take care that it never does.</li>
+    <li><strong>The price:</strong> the code gets more classes and interfaces. Some facts may be stored twice, because a module may not read another module's tables. One more table notes each event for each module that listens for it, and marks the note as done when that module has handled it. Without that table, an event that waits for its listener lives only in the app's memory. With it, no event is lost when the app stops. With an event, the box office hears of a sale a moment after the sale. If the module that listens fails, for example because the box office is down, the event is delivered again. So the box office could hear of one sale twice, and the app must drop such repeats (<a href="12-exactly-once.html">Part 12</a>).</li>
   </ul>
 </div>
 
@@ -28,7 +28,7 @@
 
 <h2 id="contents">The twelve parts</h2>
 <p>Each part can be read on its own, in its own sitting. Each ends with a short quiz: answer from memory, and each question locks after your first click.</p>
-<p>Parts 1 and 2 find the borders in the business. Parts 3 to 7 build them in code. Parts 8, 9, 11 and 12 tell the box office about each sale. Part 10 tests a use case without a database or a server.</p>
+<p>Parts 1 and 2 find the borders in the business. Parts 3 to 7 build them in code. Parts 8, 9, 11 and 12 tell the box office about each sale. Part 10 tests a use case, such as a customer paying for an order, without a database or a server. Then it comes back to the repository and the tiers of Part 3.</p>
 <div class="parts">
 <table>
   <tr><th></th><th>Part</th><th>Minutes</th><th>You need it for</th></tr>
@@ -39,18 +39,18 @@
   <tr><td>5</td><td><a href="05-ports-and-adapters.html">Ports and adapters, the rules do not know the technology</a></td><td>16</td><td>Step 3</td></tr>
   <tr><td>6</td><td><a href="06-a-modular-monolith.html">A modular monolith, with a public API and a test for the borders</a></td><td>25</td><td>Step 3</td></tr>
   <tr><td>7</td><td><a href="07-one-owner-per-table.html">One owner per table</a></td><td>25</td><td>Step 3</td></tr>
-  <tr><td>8</td><td><a href="08-events-inside-the-app.html">Events inside the app, say what happened and do not call</a></td><td>23</td><td>Step 4</td></tr>
-  <tr><td>9</td><td><a href="09-an-event-that-survives-a-crash.html">An event that survives a crash, the registry and the outbox</a></td><td>24</td><td>Step 4</td></tr>
-  <tr><td>10</td><td><a href="10-tests-with-in-memory-fakes.html">Tests with in-memory fakes, a use case without database or server</a></td><td>29</td><td>Step 5</td></tr>
-  <tr><td>11</td><td><a href="11-an-anti-corruption-layer.html">An anti-corruption layer, SOAP stays in one module</a></td><td>26</td><td>Step 6</td></tr>
-  <tr><td>12</td><td><a href="12-exactly-once.html">Exactly once, a listener that drops repeats</a></td><td>28</td><td>Step 6</td></tr>
+  <tr><td>8</td><td><a href="08-events-inside-the-app.html">Events inside the app, say what happened and do not call</a></td><td>36</td><td>Step 4</td></tr>
+  <tr><td>9</td><td><a href="09-an-event-that-survives-a-crash.html">An event that survives a crash, the registry and the outbox</a></td><td>26</td><td>Step 4</td></tr>
+  <tr><td>10</td><td><a href="10-tests-with-in-memory-fakes.html">Tests with in-memory fakes, and the repository behind them</a></td><td>59</td><td>Step 5</td></tr>
+  <tr><td>11</td><td><a href="11-an-anti-corruption-layer.html">An anti-corruption layer, SOAP stays in one module</a></td><td>32</td><td>Step 6</td></tr>
+  <tr><td>12</td><td><a href="12-exactly-once.html">Exactly once, a listener that drops repeats</a></td><td>30</td><td>Step 6</td></tr>
 </table>
 <ul>
   <li>Step 1: <a href="01-event-storming.html">Event storming, write down what happens</a></li>
   <li>Step 2: <a href="02-bounded-contexts-and-the-context-map.html">Bounded contexts and the context map</a></li>
   <li>Step 3: <a href="03-inside-a-module.html">Inside a module, three tiers with a repository and DTOs</a>; <a href="04-one-transaction-per-use-case.html">One transaction per use case, with @Transactional and Unit of Work</a>; <a href="05-ports-and-adapters.html">Ports and adapters, the rules do not know the technology</a>; <a href="06-a-modular-monolith.html">A modular monolith, with a public API and a test for the borders</a>; <a href="07-one-owner-per-table.html">One owner per table</a></li>
   <li>Step 4: <a href="08-events-inside-the-app.html">Events inside the app, say what happened and do not call</a>; <a href="09-an-event-that-survives-a-crash.html">An event that survives a crash, the registry and the outbox</a></li>
-  <li>Step 5: <a href="10-tests-with-in-memory-fakes.html">Tests with in-memory fakes, a use case without database or server</a></li>
+  <li>Step 5: <a href="10-tests-with-in-memory-fakes.html">Tests with in-memory fakes, and the repository behind them</a></li>
   <li>Step 6: <a href="11-an-anti-corruption-layer.html">An anti-corruption layer, SOAP stays in one module</a>; <a href="12-exactly-once.html">Exactly once, a listener that drops repeats</a></li>
 </ul>
 </div>
@@ -110,7 +110,7 @@
   <rect x="446" y="290" width="16" height="12" rx="2" class="dg-core" />
   <text x="468" y="300" class="dg-good">+ added last</text>
 </svg>
-<figcaption>This is one way to cut a web shop into five modules inside one app. The module order calls the modules inventory, catalogue and payments, and waits for each result. One link is an event: order announces each completed order as OrderCompleted, and the module shipping listens. Only that module talks to the carrier, another company that delivers the parcels. Its system speaks SOAP, a protocol in which every message is an XML document (<a href="11-an-anti-corruption-layer.html">Part 11</a>). A plus marks the two things that the shop added last: the module shipping and the event OrderCompleted.</figcaption>
+<figcaption>This is one way to cut a web shop into five modules inside one app. The module order calls the modules inventory, catalogue and payments, and waits for each result. One link is an event: order announces each completed order as OrderCompleted, and the module shipping listens. Only that module talks to the carrier, another company that delivers the parcels. Its system speaks SOAP, a protocol in which every message is an XML document (<a href="11-an-anti-corruption-layer.html">Part 11</a>). A plus marks the two things that the shop added last: the module shipping and the event OrderCompleted. Which of Ticket Drop's links are calls and which are events is your choice (<a href="02-bounded-contexts-and-the-context-map.html">Part 2</a> and <a href="08-events-inside-the-app.html">Part 8</a>).</figcaption>
 </figure>
 
 <hr>

@@ -3,27 +3,28 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Tests with in-memory fakes, a use case without database or server: Find the Seams, level 4</title>
+<title>Tests with in-memory fakes, and the repository behind them: Find the Seams, level 4</title>
 <link rel="stylesheet" href="../assets/style.css">
 <link rel="stylesheet" href="../assets/diagrams.css">
 </head>
 <body>
 <main>
 <header class="lesson-header">
-  <p class="kicker">Level 4, Find the Seams &middot; part 10 of 12 &middot; about 29 minutes</p>
-  <h1>Tests with in-memory fakes, a use case without database or server</h1>
+  <p class="kicker">Level 4, Find the Seams &middot; part 10 of 12 &middot; about 59 minutes</p>
+  <h1>Tests with in-memory fakes, and the repository behind them</h1>
 </header>
 <p class="steps" data-steps="5">You need this for: step 5 of level 4.</p>
 
 
 <h2>The problem: a small rule needs the whole app</h2>
-<p>Take the rule "a seat can be paid for only while its hold lasts". As handed out, Ticket Drop has that rule in a controller, between SQL and HTTP. To test it, a test must start the app, Postgres and a stand-in for the payment provider, and then send HTTP requests.</p>
-<p>Starting all of that probably takes seconds. And such a test can fail for reasons that have nothing to do with the rule.</p>
+<p>Take the rule "a seat can be paid for only while its hold lasts". As handed out, Ticket Drop has that rule in a controller, between SQL and HTTP. To test it, a test needs Postgres with a held seat in it, and a made-up HTTP session to call the controller with (<a href="03-inside-a-module.html">Part 3</a>).</p>
+<p>Setting that up probably takes seconds. And such a test can fail for reasons that have nothing to do with the rule.</p>
 
 <h2>The idea: hand the service small stand-ins</h2>
-<p>Say the rules of a use case are in a service. Its dependencies are the other objects that it works with (<a href="05-ports-and-adapters.html">Part 5</a>). And say the service gets them through its constructor, each one as an interface. Then a test can build the service itself, with a plain <code>new</code>. The test passes in tiny classes that keep their data in memory. Such a stand-in is called an <strong>in-memory fake</strong>.</p>
+<p>Take the web shop of <a href="03-inside-a-module.html">Part 3</a>, where a customer pays for an order. Say the rules of that use case are in the service <code>OrderManagement</code>. <code>OrderManagement</code> works with other objects, such as <code>OrderRepository</code>, the repository for the orders. These objects are its <strong>dependencies</strong>: <code>OrderManagement</code> depends on them (<a href="05-ports-and-adapters.html">Part 5</a>).</p>
+<p>And say <code>OrderManagement</code> gets its dependencies through its constructor, each one as an interface, such as <code>OrderRepository</code>. Then a test can build <code>OrderManagement</code> itself, with a plain <code>new</code>. In place of the real classes, such as <code>JdbcOrderRepository</code>, the class with the SQL of Part 3, the test passes in tiny classes that keep their data in memory. Such a stand-in is called an <strong>in-memory fake</strong>.</p>
 <p>In such a test, Spring does not start, and neither does a database or a server. Nothing crosses a network. So such a test probably takes milliseconds, not seconds.</p>
-<p>The picture and the code of this part come from the web shop of <a href="03-inside-a-module.html">Part 3</a>, where a customer pays for an order. Its rules are in the service <code>OrderManagement</code>.</p>
+<p>The picture and the code of this part come from that web shop.</p>
 <figure class="diagram">
 <svg viewBox="0 0 640 220" role="img" aria-labelledby="d11-title">
   <title id="d11-title">The same service of a web shop, built twice. In the app, Spring passes the service OrderManagement three real objects: JdbcOrderRepository, which reaches Postgres, HttpPaymentProvider, which reaches the payment provider, and Spring's own event publisher. In a test, the test passes it three stand-ins: FakeOrderRepository with a map, a function for the payments, and a list for the events. All three keep everything in memory.</title>
@@ -69,32 +70,36 @@
 <h2>Two things make it possible</h2>
 <ul>
   <li><p><strong>Constructor injection.</strong> The service <code>OrderManagement</code> does not make its dependencies, such as <code>OrderRepository</code>, and it does not look them up. Whoever builds the service passes them in: Spring does that in the app, and the test does it in a test. If you know Angular: a service names what it needs in its constructor there too. So do Laravel and Symfony: Laravel's docs say that dependencies "are 'injected' into the class via the constructor" (<a href="https://laravel.com/docs/12.x/container">Service Container</a>), and Symfony's that "classes receive them via the constructor" (<a href="https://symfony.com/doc/current/service_container.html">Service Container</a>).</p></li>
-  <li><p><strong>An interface as the parameter's type.</strong> The constructor asks for <code>OrderRepository</code>, and not for the class with the SQL. So a second implementation fits. Java goes by the declared type here. A class that only has the same methods as <code>JdbcOrderRepository</code> would not fit where that class is asked for. TypeScript is different in this.</p></li>
+  <li><p><strong>An interface as the parameter's type.</strong> The constructor asks for <code>OrderRepository</code>, and not for the class with the SQL. So a second implementation fits. Java compares the declared type: where <code>JdbcOrderRepository</code> is asked for, only that class or a subclass of it fits. A class that only has the same methods would not fit. TypeScript is different in this: there, an object with the same methods would fit, because TypeScript compares shapes.</p></li>
 </ul>
 
 <h2>Inversion of control: who chooses the dependencies</h2>
 <p>Say the service made its dependencies itself, with <code>new JdbcOrderRepository(…)</code> in its constructor. Then the service is in control: its own code names the class with the SQL. So no test can pass in a map in that class's place.</p>
 <p>With constructor injection, that control moves out of the class. The service only says what it needs. Whoever builds the service chooses what it gets: Spring in the app, the test in a test. This is called <strong>inversion of control</strong>, IoC for short.</p>
-<p>Passing the dependencies in is called <strong>dependency injection</strong>, DI for short. Dependency injection is one form of inversion of control.</p>
+<p>Passing the dependencies in, as constructor injection does, is called <strong>dependency injection</strong>, DI for short. Dependency injection is one form of inversion of control.</p>
 <ul>
   <li><strong>What it gains:</strong> the same class works with other dependencies, and its code stays as it is. A test passes in a fake, and the app can get another payment provider.</li>
   <li><strong>What it costs:</strong> the class no longer shows which object it works with. To find out, a developer looks at whoever builds the class. In the app that is Spring, which picks the object by its type.</li>
 </ul>
+<p>In Spring, the <strong>IoC container</strong> builds the objects of an app. It is also called a DI container. Spring's reference gives its job: the container "is responsible for instantiating, configuring, and assembling the beans" (<a href="https://docs.spring.io/spring-framework/reference/core/beans/basics.html">Spring Framework</a>). A bean is Spring's word for an object that it makes and hands out (<a href="03-inside-a-module.html">Part 3</a>).</p>
+<p>In plain words: when the app starts, the container makes one object of each class marked <code>@Service</code>, <code>@Repository</code> or <code>@Component</code> (<a href="03-inside-a-module.html">Part 3</a>). Then it passes each object to every constructor that asks for its type.</p>
+<p>The constructor of <code>OrderManagement</code> asks for an <code>OrderRepository</code>. So it gets the object of <code>JdbcOrderRepository</code>, the class with the SQL, which is marked <code>@Repository</code>. The left half of the picture at the top of this part shows the result.</p>
+<p>Laravel and Symfony call their IoC container the service container: that is the title of their pages linked above. If you know Angular: there the container is called the injector (<a href="https://angular.dev/api/core/Injector">Angular's API reference, Injector</a>).</p>
 
 <h2>One worked fake</h2>
 <p>Here is one way to write an in-memory fake for the web shop's repository of the orders. It implements the same interface, <code>OrderRepository</code>, with a map in the table's place:</p>
 <pre><code>static class <mark>FakeOrderRepository implements OrderRepository</mark> {
-    final Map&lt;Long, Order&gt; saved = new HashMap&lt;&gt;();
+    final Map&lt;Long, Order&gt; byId = new HashMap&lt;&gt;();
 
     public Order get(long orderId) {
-        return saved.get(orderId);
+        return byId.get(orderId);
     }
     <span class="cm">// ... add, ofCustomer and markPaid use the same map</span>
 }</code></pre>
 <ul>
   <li><code>static class</code>: the fake sits inside the test class.</li>
-  <li><code>FakeOrderRepository implements OrderRepository</code>: a second implementation of the port, next to the class with the SQL.</li>
-  <li><code>saved</code>: the map that stands in for the table. It holds each order under its number.</li>
+  <li><code>FakeOrderRepository implements OrderRepository</code>: a second implementation of the port <code>OrderRepository</code> (<a href="05-ports-and-adapters.html">Part 5</a>), next to the class with the SQL.</li>
+  <li><code>byId</code>: the map that stands in for the table. It holds each order under its number.</li>
   <li><code>get(…)</code>: looks the order up in the map, where the real class runs a <code>SELECT</code>.</li>
 </ul>
 <p>The other two stand-ins are even smaller. Each is one line:</p>
@@ -102,14 +107,15 @@
 ApplicationEventPublisher publisher = <mark>published::add</mark>;</code></pre>
 <ul>
   <li><code>(cents, customer) -&gt; "ref-1"</code>: a short function. <code>PaymentProvider</code> has one method, so Java accepts a function in its place. This one takes no money: whatever it is asked, it returns the made-up reference <code>ref-1</code>.</li>
-  <li><code>published::add</code>: Spring's <code>ApplicationEventPublisher</code> also has just one method that a class must implement. Here the <code>add</code> of <code>published</code>, a list that the test makes, is that method. So every event that the service publishes lands in that list.</li>
+  <li><code>published::add</code>: a method reference, Java's short way to pass an existing method where a function is expected. Spring's <code>ApplicationEventPublisher</code> also has just one method that a class must implement. Here the <code>add</code> of <code>published</code>, a list that the test makes, becomes that method. So every event that the service publishes lands in that list.</li>
 </ul>
 <p>With these stand-ins, and with <code>orders</code>, a <code>FakeOrderRepository</code>, the test builds the service by hand:</p>
 <pre><code>orderManagement = <mark>new OrderManagement(orders, paymentProvider, publisher)</mark>;</code></pre>
 <p>And one test: Anna pays for her own open order. First the test puts an open order of Anna's into the fake, under the number 31. Then Anna pays:</p>
 <pre><code>assertThat(orderManagement.complete(31, "anna")).isPresent();
-assertThat(orders.saved.get(31L).isOpen()).isFalse();
+assertThat(orders.byId.get(31L).isOpen()).isFalse();
 assertThat(published).hasSize(1);</code></pre>
+<p><code>complete</code> is the service's method of <a href="03-inside-a-module.html">Part 3</a>. It returns an <code>Optional</code>: a value when the payment went through, and nothing when it was refused.</p>
 <p>Three checks must hold. The payment gives a result back. The order in the fake is no longer open. And one event was published. <code>assertThat</code> is a check of the library <a href="https://docs.assertj.dev/">AssertJ</a>: the test fails when the check does not hold. In the second line, <code>31L</code> is Java's way to write 31 as a <code>Long</code>, the type of the map's keys.</p>
 <p>A test of a refusal has the same shape, with the opposite checks: nothing comes back, the order is still open, and the list of events is empty.</p>
 <p>The test looks at what is left afterwards. It does not look at which methods were called.</p>
@@ -130,27 +136,194 @@ assertThat(published).hasSize(1);</code></pre>
   <li><strong>A fake</strong> is a class that somebody writes and keeps right. In return, the tests read like the business, and they survive a change inside the service.</li>
   <li><strong>A mock</strong> needs no class. But a test that checks calls repeats how the service works, so it breaks when the service is rewritten.</li>
 </ul>
-<p>Level 0 compared the two on a webshop (<a href="../00-the-foundations/08-testing-the-business-logic.html">Part 8 of level 0</a>).</p>
+<p>Level 0 compared a mock and a fake on another web shop (<a href="../00-the-foundations/08-testing-the-business-logic.html">Part 8 of level 0</a>).</p>
 
 <h2>A module on its own, with Spring</h2>
 <p>Spring Modulith is the Spring team's library for modules inside one app. Besides its test of the module borders (<a href="06-a-modular-monolith.html">Part 6</a>), it has a second kind of test. The annotation <code>@ApplicationModuleTest</code> on a test class starts Spring for one module only: the start is "limited to the application module the test resides in" (<a href="https://docs.spring.io/spring-modulith/reference/2.0/testing.html">Spring Modulith's reference</a>).</p>
-<p>The reference's own example is a test class in the package <code>example.order</code>. For such a class, Spring makes the objects of the module order only, and none of the other modules. What order needs from another module, the test replaces with a mock.</p>
-<p>Such a test proves the wiring: Spring can build the module, and its listener hears its event. But it starts Spring for the module. So it probably needs what the module's objects need, such as a database, and it starts more slowly than a test with fakes. The NexEd page shows a line of the level's check: "at least three test classes, without a database or a server". So such a test probably does not count for that line: it comes on top of the tests with in-memory fakes.</p>
+<p>The reference's own example is a test class in the package <code>example.order</code>. For such a class, Spring makes the objects of the module order only, and none of the other modules. What order calls in another module, such as the interface <code>Stock</code> of the module inventory (<a href="06-a-modular-monolith.html">Part 6</a>), the test replaces with a mock.</p>
+<p>Such a test proves the wiring: Spring can build the module, and a listener in the module hears its event. But it starts Spring for the module. So it probably needs what the module's objects need, such as a database, and it starts more slowly than a test with fakes. The NexEd page shows a line of the level's check: "at least three test classes, without a database or a server". So such a test probably does not count for that line: it comes on top of the tests with in-memory fakes.</p>
+<p>The NexEd page asks for a module on its own, and for use cases with fakes. A test with fakes that builds one module's service by hand also tests that module without the rest of the app. A test with <code>@ApplicationModuleTest</code> does it with Spring. Which kind your module test is, is your choice.</p>
 
 <h2>What an in-memory fake cannot prove</h2>
 <ul>
   <li><strong>The SQL.</strong> A typing mistake in the real repository, a missing <code>UNIQUE</code>, a lock that does not hold: the fake has none of these.</li>
+  <li><p><strong>A rule that sits in the SQL.</strong> <a href="03-inside-a-module.html">Part 3</a> showed a choice for the web shop's rule "only an open order, and only by its own customer". A team may put that rule into the repository's SQL, in the <code>WHERE</code> of a statement. <code>FakeOrderRepository</code> does not run that SQL.</p>
+  <p>So the fake must check the same rule in its own Java code. Without that check, the test of a refusal could not pass. The test then checks the rule as the fake states it, and not the rule in the SQL.</p>
+  <p>A rule that sits in the service has no such gap: every test with fakes runs it.</p></li>
   <li><strong>The transaction.</strong> A map has no rollback. So if the service wrote something before a payment that fails, it would still be in the map. A test that finds the map unchanged shows that the payment came before every write. It does not show that the database rolls a write back.</li>
   <li><strong>That the fake is right.</strong> A fake can behave differently from the real class.</li>
   <li><strong>The wiring.</strong> A fake cannot catch a missing <code>@Transactional</code>, or an <code>@Transactional</code> that a call from the same class skips (<a href="04-one-transaction-per-use-case.html">Part 4</a>), or a listener that is never called.</li>
 </ul>
-<p>So a few slower tests against the real database stay necessary. The tests with in-memory fakes are the many, fast ones.</p>
+<p>So a few slower tests against the real database stay necessary.</p>
+
+<h2>Unit tests, integration tests and the test pyramid</h2>
+<p>The tests with fakes and the slower tests against the real database are two kinds of test, and each kind has a name:</p>
+<ul>
+  <li>A <strong>unit test</strong> checks one small piece of the code on its own, with no database, no files and no network. The tests with in-memory fakes are unit tests, and they are fast.</li>
+  <li>An <strong>integration test</strong> checks that the code works together with a part outside the app, such as the real database. It must start that part first, so it is much slower. Only such a test can find wrong SQL or a missing rollback.</li>
+</ul>
+<p>How many of each should a project have? The <strong>test pyramid</strong> is the usual answer. It is a picture with three layers. At the bottom are many unit tests, and above them fewer integration tests. At the top are very few tests of the whole app, such as a test that clicks through the pages in a browser.</p>
+<p>One article says it like this: "Write lots of small and fast unit tests. Write some more coarse-grained tests and very few high-level tests" (<a href="https://martinfowler.com/articles/practical-test-pyramid.html">The Practical Test Pyramid</a>, on Martin Fowler's site). The idea is Mike Cohn's, from his book Succeeding with Agile.</p>
+<p>The reason is the price of a test. A test higher in the pyramid is slower, and it fails more often for reasons that have nothing to do with the rule that it tests.</p>
+
+<h2>The class with the SQL: written by hand, or left to an ORM</h2>
+<p><code>FakeOrderRepository</code> is the second implementation of the repository <code>OrderRepository</code>. The first one is <code>JdbcOrderRepository</code>, the class with the SQL (<a href="03-inside-a-module.html">Part 3</a>). The rest of this part looks at that class and at the interface in front of it. Who writes the class with the SQL? Who writes the interface? And what if the database changes?</p>
+<p>In the web shop, the class with the SQL is written by hand. For each method, a developer writes the SQL as a text. And for each row that comes back, the code reads the columns one by one, and puts each value into a field of an object. For example, this line of code makes an <code>Order</code> from one row of the table <code>orders</code>:</p>
+<pre><code>new Order(rs.getLong("id"), <mark>rs.getString("customer")</mark>, …)</code></pre>
+<ul>
+  <li><code>rs.getString("customer")</code>: reads the column <code>customer</code> from <code>rs</code>, one row of the query's result. The value becomes a field of the new <code>Order</code>.</li>
+</ul>
+<p><code>JdbcOrderRepository</code> runs on JDBC, Java's standard API for sending SQL to a database. Spring's helper <code>JdbcTemplate</code> (<a href="03-inside-a-module.html">Part 3</a>) only runs each statement and hands back the rows. So every statement stands in the code, and the database runs exactly what the developer wrote. The price is the work: somebody writes and keeps each statement, and each line that fills a field.</p>
+<p>An <strong>ORM</strong>, short for object-relational mapper, is a library that takes over this work. A developer says once how a class maps to a table: this class is that table, this field is that column. From then on, the library writes the SQL and runs it. It turns rows into objects, and objects into rows.</p>
+<p>In a Spring app, an ORM usually comes in two pieces: JPA and Hibernate (<a href="04-one-transaction-per-use-case.html">Part 4</a>). JPA is the standard: it gives the annotations and interfaces that the code uses. Hibernate is the library that does the work.</p>
+<p>The web shop uses no ORM, and neither does Ticket Drop as it was handed out. If the web shop used JPA, its class for an order would be marked as an entity:</p>
+<pre><code><mark>@Entity</mark>
+@Table(name = "orders")
+class Order {
+    @Id
+    Long id;
+    @Column(name = "payment_ref")
+    String paymentReference;
+    <span class="cm">// ... one field for each other column</span>
+}</code></pre>
+<ul>
+  <li><code>@Entity</code>: makes the class an entity, JPA's word for a class that maps to a table. Each object of the class is one row (<a href="https://jakarta.ee/learn/docs/jakartaee-tutorial/current/persist/persistence-intro/persistence-intro.html">Introduction to Jakarta Persistence</a>).</li>
+  <li><code>@Table(name = "orders")</code>: the class maps to the table <code>orders</code>.</li>
+  <li><code>@Id</code>: the field <code>id</code> holds the row's primary key.</li>
+  <li><code>@Column(name = "payment_ref")</code>: the field <code>paymentReference</code> maps to the column <code>payment_ref</code>.</li>
+</ul>
+<p>With that mapping, reading one order would be one line, and no SQL would stand in the app's code:</p>
+<pre><code>Order order = entityManager.<mark>find</mark>(Order.class, orderId);</code></pre>
+<ul>
+  <li><code>entityManager</code>: JPA's object for loading and saving entities.</li>
+  <li><code>find(Order.class, orderId)</code>: asks for the order whose primary key is <code>orderId</code>. Hibernate writes the <code>SELECT</code>, runs it, and fills a new <code>Order</code> from the row.</li>
+</ul>
+<p>What an ORM gains, and what it costs:</p>
+<ul>
+  <li><strong>It saves work.</strong> Nobody writes the SQL for the everyday reads and writes any more, or the lines that fill the fields. And with an ORM comes a full Unit of Work (<a href="04-one-transaction-per-use-case.html">Part 4</a>).</li>
+  <li><strong>It costs sight.</strong> The SQL no longer stands in the code. So a developer does not see which statements run, or how many. Hibernate's guide: "You cannot know that your persistence logic is correct until you've actually inspected the SQL that's being executed" (<a href="https://docs.hibernate.org/orm/7.0/introduction/html_single/Hibernate_Introduction.html">A Short Guide to Hibernate 7</a>).</li>
+  <li><strong>It does not fit every statement.</strong> Hibernate's guide asks "should I use ORM, or plain SQL?", and answers: "The answer is usually: use both." So a team with an ORM can still write some statements by hand. For example, it might keep a hand-written statement that checks a rule and locks the row at once (<a href="03-inside-a-module.html">Part 3</a>).</li>
+</ul>
+<p>PHP has ORMs too. Doctrine calls itself an "Object-Relational-Mapper for PHP" (<a href="https://www.doctrine-project.org/projects/orm.html">Doctrine</a>). Doctrine works much like JPA: an entity manager loads and saves the objects. Laravel's docs call Eloquent "an object-relational mapper (ORM)" (<a href="https://laravel.com/docs/12.x/eloquent">Eloquent</a>). With Eloquent, an object saves itself: the FAQ of <a href="03-inside-a-module.html">Part 3</a> has more on that.</p>
+
+<h2>A repository of your own, or a generic repository</h2>
+<p>With an ORM, somebody must still write the class behind the repository. Spring Data, the library that <a href="03-inside-a-module.html">Part 3</a> named, takes that over as well. It brings repository interfaces that are ready to use, and it makes the class behind each of them. For JPA, it has <code>JpaRepository</code>:</p>
+<pre><code>interface OrderJpaRepository extends <mark>JpaRepository&lt;Order, Long&gt;</mark> {
+}</code></pre>
+<ul>
+  <li><code>JpaRepository&lt;Order, Long&gt;</code>: a repository for the entity <code>Order</code>, whose primary key is a <code>Long</code>.</li>
+  <li>The body is empty, but <code>OrderJpaRepository</code> still has methods: it inherits them from <code>JpaRepository</code>. Among them are <code>save(order)</code>, <code>findById(id)</code>, <code>findAll()</code>, <code>count()</code> and <code>delete(order)</code> (<a href="https://docs.spring.io/spring-data/jpa/reference/4.0/repositories/core-concepts.html">Spring Data's reference, Core concepts</a>).</li>
+</ul>
+<p>A <code>JpaRepository&lt;Product, Long&gt;</code> would have the same methods, for the shop's products. So <code>JpaRepository</code> gives one set of methods, the same for every entity. Such an interface is called a <strong>generic repository</strong>. The set covers the four everyday operations on stored data: "CRUD stands for Create, Read, Update, Delete" (<a href="https://docs.spring.io/spring-data/jpa/reference/4.0/repositories/definition.html">Spring Data's reference, Defining Repository Interfaces</a>).</p>
+<p>So there are three ways to build the class behind a repository, and each one leaves less to the developer:</p>
+<div class="table-scroll">
+<table>
+  <tr><th>The way</th><th>Who writes the SQL</th><th>Who writes the class behind the repository</th></tr>
+  <tr><td>Plain SQL through JDBC, as in the web shop</td><td>The developer</td><td>The developer: <code>JdbcOrderRepository</code></td></tr>
+  <tr><td>JPA with Hibernate</td><td>Hibernate</td><td>The developer: a class that calls <code>entityManager</code></td></tr>
+  <tr><td>JPA with Hibernate, and Spring Data on top</td><td>Hibernate</td><td>Spring Data</td></tr>
+</table>
+</div>
+<p>One of the generic methods, <code>findById(id)</code>, finds one object by its primary key. It returns an <code>Optional&lt;Order&gt;</code>: the order with that key, or nothing when no row has it.</p>
+<p>The interface <code>OrderRepository</code> of Part 3 is the other kind: a repository of your own, with four methods. It has a method only where a use case needs one, named after what the use case asks. A customer pays for one order, so it has <code>get(orderId)</code>. A page lists a customer's orders, so it has <code>ofCustomer(customer)</code>. No use case lists every order or deletes one, so it has no <code>findAll</code> and no <code>delete</code>. Its fake implements just these four methods on its map.</p>
+<p>Here are the two kinds, side by side:</p>
+<div class="table-scroll">
+<table>
+  <tr><th></th><th>A repository of your own: <code>OrderRepository</code></th><th>A generic repository: <code>JpaRepository&lt;Order, Long&gt;</code></th></tr>
+  <tr><td>Who writes it</td><td>The team: the interface, and the class behind it</td><td>The library: both</td></tr>
+  <tr><td>Its methods</td><td>One for each thing that a use case does, in the words of the business: <code>ofCustomer("anna")</code></td><td>The same for every entity, in the words of storage: <code>save</code>, <code>findAll</code>, <code>delete</code></td></tr>
+  <tr><td>What a caller can do</td><td>Only what a use case does</td><td>Everything. A service that gets it can also delete an order, though no use case does</td></tr>
+  <tr><td>A fake for a test</td><td>A map and four short methods</td><td>Every method that the interface lists, also those that no use case calls</td></tr>
+  <tr><td>What it costs</td><td>Somebody writes and keeps each method by hand</td><td>The service depends on the library's interface, and that interface is made for one kind of database</td></tr>
+</table>
+</div>
+<p>Two rows of this table stand in Spring Data's own reference. On what a caller can do: extending one of Spring Data's interfaces "exposes a complete set of methods to manipulate your entities". On what it costs: <code>JpaRepository</code> is one of its "persistence technology-specific abstractions", so it is made for JPA.</p>
+<p>A repository of your own and a generic repository can also work together. The service <code>OrderManagement</code> can keep its own interface, <code>OrderRepository</code>. The class behind <code>OrderRepository</code> can then use a generic repository, such as <code>OrderJpaRepository</code>, to do the work. Then the generic repository is a tool of the data tier, and <code>OrderManagement</code> never sees it.</p>
+
+<h2>A store that is not SQL, behind the same interface</h2>
+<p>The service <code>OrderManagement</code> names the interface <code>OrderRepository</code>, and never the database behind it (<a href="03-inside-a-module.html">Part 3</a>). <code>FakeOrderRepository</code> showed that a map can stand behind <code>OrderRepository</code>. A database of another kind can stand there too.</p>
+<p>Postgres is a relational database: it keeps its data in tables with rows and columns. A database that is not relational is called a <strong>NoSQL</strong> database (<a href="https://www.mongodb.com/resources/basics/databases/nosql-explained">MongoDB, NoSQL explained</a>).</p>
+<p>MongoDB is a NoSQL database. It is a document database: "A record in MongoDB is a document, which is a data structure composed of field and value pairs. MongoDB documents are similar to JSON objects" (<a href="https://www.mongodb.com/docs/manual/introduction/">MongoDB's manual</a>).</p>
+<p>Another way to store the web shop's orders: one document for each order, in MongoDB. The app would get one new class in place of the class with the SQL, <code>JdbcOrderRepository</code>. The new class implements the same interface:</p>
+<pre><code>@Repository
+class <mark>MongoOrderRepository implements OrderRepository</mark> {
+    <span class="cm">// ... add, get, ofCustomer and markPaid, on a collection of documents</span>
+}</code></pre>
+<ul>
+  <li><code>MongoOrderRepository implements OrderRepository</code>: a third implementation of <code>OrderRepository</code>, after <code>JdbcOrderRepository</code>, the class with the SQL, and <code>FakeOrderRepository</code>.</li>
+  <li>Its four methods read and write documents. MongoDB keeps documents in collections: "Collections are similar to relational tables" (MongoDB's manual).</li>
+</ul>
+<p>So the orders now live in MongoDB, and only that one class knows it. The interface <code>OrderRepository</code>, the service <code>OrderManagement</code> and every test with <code>FakeOrderRepository</code> stay as they are.</p>
+<p>If <code>OrderManagement</code> named <code>JpaRepository</code>, it would have to change too. <code>JpaRepository</code> is made for JPA, and Spring Data has another interface for MongoDB: <code>MongoRepository</code>.</p>
+<p>But the interface <code>OrderRepository</code> hides the queries, and not what the database guarantees. Three things do not move to MongoDB by themselves:</p>
+<ul>
+  <li><strong>The transaction.</strong> In the web shop, one transaction covers the order and its invoice, because both live in one Postgres (<a href="04-one-transaction-per-use-case.html">Part 4</a>). With the orders in MongoDB, no transaction covers both databases. That is the dual-write problem of <a href="09-an-event-that-survives-a-crash.html">Part 9</a>.</li>
+  <li><strong>The database's own checks.</strong> A unique constraint in Postgres refuses a second row with the same value, for example a table of orders that allows one order per seat (<a href="07-one-owner-per-table.html">Part 7</a>). If such orders moved to MongoDB, MongoDB would have to refuse a duplicate in its own way, or the code would.</li>
+  <li><p><strong>A method that promises a feature of one database.</strong> Say a repository had a method that reads one row and locks it until the transaction ends (<a href="04-one-transaction-per-use-case.html">Part 4</a>). A database without such row locks probably cannot keep that promise as it stands, because the method promises the lock itself.</p>
+  <p>The four methods of <code>OrderRepository</code> promise no such lock. So <code>OrderRepository</code> moves to another database more easily than such a repository.</p></li>
+</ul>
+<p>So a repository makes a change of database possible, but not free. It keeps the change out of the classes with the rules, such as <code>OrderManagement</code>. The data, the transaction and the checks still take work.</p>
+
+<h2>A recap of the tiers: tiers that run apart scale apart</h2>
+<p><a href="03-inside-a-module.html">Part 3</a> gave the word "tier" two meanings. The first is a layer of the code: presentation, business, data. The second is a place where a part of a system runs. This recap is about the second meaning.</p>
+<p>Ticket Drop runs in three places: the page in each visitor's browser, the Spring Boot app, and Postgres. The app got more capacity at <a href="../01-two-of-everything/04-scaling-up.html">level 1</a>, and Postgres at <a href="../03-cheap-wins-first/07-a-read-replica.html">level 3</a>:</p>
+<figure class="diagram">
+<svg viewBox="0 0 640 186" role="img" aria-labelledby="d16-title">
+  <title id="d16-title">Ticket Drop's three tiers as places. The presentation tier is the page in each visitor's browser. It reaches the application tier over HTTP. The application tier is three instances of the app, since level 1. It reaches the data tier over SQL. The data tier is Postgres: a primary, and since level 3 a replica that answers reads.</title>
+  <defs>
+    <marker id="d16-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" class="dg-arrow" />
+    </marker>
+  </defs>
+  <text x="10" y="18" class="dg-label">Presentation tier</text>
+  <rect x="10" y="58" width="150" height="64" rx="4" class="dg-box" />
+  <text x="85" y="86" text-anchor="middle" class="dg-text">the page, in each</text>
+  <text x="85" y="104" text-anchor="middle" class="dg-text">visitor's browser</text>
+  <text x="85" y="174" text-anchor="middle" class="dg-muted">one browser per visitor</text>
+
+  <path d="M 160 90 L 228 90" class="dg-line" marker-end="url(#d16-arrow)" />
+  <text x="194" y="82" text-anchor="middle" class="dg-muted">HTTP</text>
+
+  <text x="230" y="18" class="dg-label">Application tier</text>
+  <rect x="230" y="30" width="150" height="34" rx="4" class="dg-box" />
+  <text x="305" y="52" text-anchor="middle" class="dg-text">instance 1</text>
+  <rect x="230" y="73" width="150" height="34" rx="4" class="dg-box" />
+  <text x="305" y="95" text-anchor="middle" class="dg-text">instance 2</text>
+  <rect x="230" y="116" width="150" height="34" rx="4" class="dg-box" />
+  <text x="305" y="138" text-anchor="middle" class="dg-text">instance 3</text>
+  <text x="305" y="174" text-anchor="middle" class="dg-muted">level 1: three instances</text>
+
+  <path d="M 380 90 L 448 90" class="dg-line" marker-end="url(#d16-arrow)" />
+  <text x="414" y="82" text-anchor="middle" class="dg-muted">SQL</text>
+
+  <text x="450" y="18" class="dg-label">Data tier</text>
+  <rect x="450" y="30" width="180" height="54" rx="4" class="dg-box" />
+  <text x="540" y="53" text-anchor="middle" class="dg-text">primary</text>
+  <text x="540" y="71" text-anchor="middle" class="dg-muted">every write</text>
+  <rect x="450" y="96" width="180" height="54" rx="4" class="dg-core" />
+  <text x="540" y="119" text-anchor="middle" class="dg-text">replica</text>
+  <text x="540" y="137" text-anchor="middle" class="dg-muted">reads</text>
+  <text x="540" y="174" text-anchor="middle" class="dg-muted">level 3: a replica</text>
+</svg>
+<figcaption>Ticket Drop's three tiers run in three places. The page runs in each visitor's browser, and reaches the app over HTTP. The app runs as three instances since level 1, and reaches Postgres with SQL. Postgres is a primary that takes every write, and since level 3 a replica that answers reads. Each tier got more capacity on its own: the other tiers kept their number of instances.</figcaption>
+</figure>
+<p>So each tier can be scaled where its load is. In short: tiers that run apart scale apart.</p>
+<p>Two things made that possible in Ticket Drop:</p>
+<ul>
+  <li><strong>The browser reaches the app through one address.</strong> The browser reaches the app only over HTTP, through the gateway of level 1. So it never sees how many instances run. The app is tied to Postgres more closely: to use the replica, the app itself had to send some of its reads there (<a href="../03-cheap-wins-first/08-reads-on-the-replica.html">Part 8 of level 3</a>).</li>
+  <li><strong>An instance of the app keeps nothing that a later request needs.</strong> Since level 1, the logins no longer live in the memory of one instance, so any instance can answer any request. Level 1 called such instances stateless.</li>
+</ul>
+<p>And two limits:</p>
+<ul>
+  <li><strong>The three layers of the code do not scale apart.</strong> A controller, its service and its repository run in one process, so every instance of the app holds all three. The modules of <a href="06-a-modular-monolith.html">Part 6</a> do not scale apart either: a modular monolith scales as one piece.</li>
+  <li><strong>The data tier grew for reads only.</strong> Every write still goes to the one primary (<a href="../03-cheap-wins-first/12-what-caches-and-a-replica-cannot-scale.html">Part 12 of level 3</a>).</li>
+</ul>
 
 <h2>Traps</h2>
 <ul>
   <li>If a test class starts Spring to get its objects, with <code>@SpringBootTest</code>, it tests the whole app and needs its database. It is slow, and it is not a test of one use case.</li>
-  <li>If a service gets its dependencies by field injection, where Spring fills a private field marked <code>@Autowired</code>, a test without Spring can pass in a fake only through reflection, which ties the test to the private field's name. Field injection is tempting, because it needs no constructor.</li>
-  <li>If a fake grows rules of its own, to imitate the database, the fake can be wrong itself, and no test checks it. So a good fake stays a list or a map.</li>
+  <li>If a service gets its dependencies by field injection, where Spring fills a private field marked <code>@Autowired</code>, a test without Spring can pass in a fake only through reflection. Reflection is Java's way to reach a private field by its name while the program runs. That ties the test to the private field's name. Field injection is tempting, because it needs no constructor.</li>
+  <li>If a fake imitates more of the database than its interface promises, the fake can be wrong itself, and no test checks it. So a good fake stays a list or a map. It has only the checks that the interface promises, such as a rule that the real class keeps in its SQL.</li>
 </ul>
 
 <dl class="terms">
@@ -162,14 +335,22 @@ assertThat(published).hasSize(1);</code></pre>
   <dt>Stub and mock</dt>
   <dd>A stub gives fixed answers to the calls of a test. A mock is told beforehand which calls to expect, and the test fails when they differ.</dd>
   <dt>Inversion of Control (IoC)</dt>
-  <dd>A class does not choose its dependencies: whoever builds it does. In the app that is Spring, in a test the test. Dependency injection is one form of it.</dd>
+  <dd>A class does not choose its dependencies: whoever builds it does, a container or a test. In the app that is Spring's IoC container, in a test the test. Dependency injection is one form of it.</dd>
+  <dt>ORM (object-relational mapper)</dt>
+  <dd>A library that maps classes to tables and objects to rows, and writes the SQL itself. In Java: JPA is the standard, and Hibernate implements it. The web shop has none: its repository runs plain SQL.</dd>
+  <dt>Generic repository</dt>
+  <dd>A repository interface with one set of methods, the same for every entity, such as Spring Data's <code>JpaRepository&lt;Order, Long&gt;</code> with <code>save</code>, <code>findById</code> and <code>delete</code>. The other kind is a repository of your own, with only the methods that the use cases need.</dd>
 </dl>
 
 
 
 <details>
-  <summary>FAQ (2 questions)</summary>
-  <p><strong>How can a test use <code>OrderRepository</code>, if that interface is not public?</strong> The test class is in the same package as <code>OrderRepository</code>. Only its folder differs: it sits in the folder for tests. Package-private means "the same package", whatever the folder.</p>
+  <summary>FAQ (3 questions)</summary>
+  <p><strong>Is there something between a repository of my own and a generic repository?</strong> Yes, with Spring Data. Its reference: "If you prefer to be selective about the methods being exposed, copy the methods you want to expose from the CRUD repository into your domain repository" (<a href="https://docs.spring.io/spring-data/jpa/reference/4.0/repositories/definition.html">Defining Repository Interfaces</a>).</p>
+  <p>Your interface then lists only the methods that you picked, and Spring Data still makes the class behind it. But those methods keep Spring Data's names, such as <code>save</code> and <code>findById</code>.</p>
+  <p><strong>How can a test use <code>OrderRepository</code>, if that interface is not public?</strong> The test class is in the same package as <code>OrderRepository</code>: both files start with the same line, for example <code>package example.order;</code>.</p>
+  <p>Only their folders differ. <code>OrderRepository.java</code> is under <code>src/main/java</code>, the folder for the app's code. The test's file is under <code>src/test/java</code>, the folder for the tests, which is not part of the app that runs.</p>
+  <p>Java looks only at the package, never at the folder. So the test may use everything of the module order that is package-private (<a href="06-a-modular-monolith.html">Part 6</a>), and the other modules still may not. This is the normal place for a unit test in a Java project: the same package as the class that it tests.</p>
   <p><strong>Are there more kinds of test double?</strong> Two more in Meszaros's list. A dummy is passed in and never used: it only fills a parameter. A spy is a stub that also notes how it was called. By that list, the list <code>published</code> of the test above works as a spy: it only records the events.</p>
 </details>
 
@@ -183,6 +364,8 @@ assertThat(published).hasSize(1);</code></pre>
   <p>"Transient" is not a word of Spring. The criteria probably mean what Spring calls the prototype scope, because that scope gives a new object for every use. Spring's reference names its use: "for all stateful beans", so for an object that keeps data of one use in its fields (<a href="https://docs.spring.io/spring-framework/reference/core/beans/factory-scopes.html">Bean Scopes</a>). The Pattern Workshop (level 14) goes deeper.</p>
   <p>The Good level also names circular dependencies. If class A asks for B in its constructor, and B asks for A in its own, Spring cannot build either of them. It fails at the start with a <code>BeanCurrentlyInCreationException</code> (<a href="https://docs.spring.io/spring-framework/reference/core/beans/dependencies/factory-collaborators.html">Spring Framework</a>). That is a cycle between two classes, also inside one module. The <code>verify()</code> of <a href="06-a-modular-monolith.html">Part 6</a> does not see it: it looks for cycles between modules.</p>
   <p><strong>Interface-Based Decoupling</strong> and <strong>Data Persistence &amp; Repository Pattern.</strong> An in-memory fake is the swappable implementation that Interface-Based Decoupling asks for. For Data Persistence &amp; Repository Pattern, a fake repository shows that the repository's interface hides how the data is stored.</p>
+  <p>The Good level of Interface-Based Decoupling names Dependency Inversion, the subject of <a href="05-ports-and-adapters.html">Part 5</a>. In this part's example, the service <code>OrderManagement</code> is the high-level module. <code>JdbcOrderRepository</code>, the class with the SQL, is the low-level module. Both depend on the interface <code>OrderRepository</code>.</p>
+  <p>The Unsatisfactory level of Data Persistence &amp; Repository Pattern describes an app without a repository. Its text: "Lacks an abstraction for data access; application is tightly coupled to a specific database engine." The section on a store that is not SQL shows the opposite: the service <code>OrderManagement</code> names no database engine, only the interface <code>OrderRepository</code>.</p>
 </div>
 
 <h2>Check yourself</h2>
@@ -198,21 +381,21 @@ assertThat(published).hasSize(1);</code></pre>
 <script>
 renderQuiz('quiz', [
   {
-    q: 'A service gets its repository as an interface, through its constructor. What can a test then do?',
+    q: 'A test builds OrderManagement with new, and passes in FakeOrderRepository and the other stand-ins. What starts during that test?',
     options: [
-      'Test the repository\'s SQL without a database',
-      'Build the service with a plain new',
-      'Ask Spring for the service, without Postgres',
+      'Spring, but no database and no server',
+      'Nothing: no Spring, no database, no server',
+      'Spring and Postgres, but no web server',
     ],
     correct: 1,
-    explain: 'The test builds the service itself and passes in a small class that keeps its data in memory. Spring does not start, and neither does a database or a server. The SQL sits in the real repository, which this test leaves out.',
+    explain: 'The test builds the service itself, and the stand-ins keep their data in memory. So Spring does not start, and neither does a database or a server. The SQL sits in the real repository, which this test leaves out.',
   },
   {
     q: 'A test puts an order into a small class that keeps orders in a map, runs the service, and then looks at what the map holds. Which kind of double is that class?',
     options: [
-      'A stub: it gives fixed answers',
-      'A mock: it expects certain calls',
-      'A fake: working, with a shortcut',
+      'A stub',
+      'A mock',
+      'A fake',
     ],
     correct: 2,
     explain: 'A fake has a working implementation with a shortcut: a map in place of a table. The test checks the state afterwards. A mock would check which calls were made, and a stub only gives fixed answers and stores nothing.',
@@ -282,7 +465,7 @@ renderQuiz('quiz', [
     options: [
       'That the database rolls a write back',
       'That the payment runs before the writes',
-      'That the service asks the payment provider',
+      'That the order is still open afterwards',
     ],
     correct: 0,
     explain: 'A list or a map has no rollback. The test proves the order of the steps: nothing is written before the payment succeeds. Whether a rollback works takes a test against the real database.',
@@ -291,7 +474,7 @@ renderQuiz('quiz', [
     q: 'Which mistake can a test with in-memory fakes not catch?',
     options: [
       'A use case that publishes no event',
-      'A rule that lets anybody else pay',
+      'A service rule that lets anybody pay',
       'A missing @Transactional on the use case',
     ],
     correct: 2,
@@ -350,12 +533,12 @@ renderQuiz('quiz', [
   {
     q: 'Spring makes one object of a service and shares it between all requests. What follows for the fields of that service?',
     options: [
-      'Each request gets its own copy of them',
+      'They hold the data of the current request',
       'Nothing about one request may be kept there',
       'They are emptied by Spring after every call',
     ],
     correct: 1,
-    explain: 'That is the singleton scope, Spring\'s default. All requests use the same object at the same time, so a field with data of one request would be seen by the others.',
+    explain: 'That is the singleton scope, Spring\'s default. All requests use the same object at the same time, so a field with data of one request would be seen by the others. So a field cannot hold the data of the current request.',
   },
   {
     q: 'Class A asks for B in its constructor, and B asks for A in its own. What does Spring do?',
@@ -378,7 +561,7 @@ renderQuiz('quiz', [
     explain: 'The Spring team generally advocates constructor injection: a dependency can then never be missing. Setter injection is for optional dependencies, which arrive after the object is built.',
   },
   {
-    q: 'A service\'s constructor asks for the class JdbcOrderRepository, not for an interface. What can a test pass in?',
+    q: 'A constructor asks for the class JdbcOrderRepository, not for an interface. Which objects does Java accept there?',
     options: [
       'Any class with the same methods',
       'Only that class, or its subclass',
@@ -418,14 +601,164 @@ renderQuiz('quiz', [
     explain: 'The fake takes the place of the class with the SQL, so that SQL never runs in these tests. The same holds for a missing constraint and for a lock that does not hold. That is why a few tests against the real database stay necessary.',
   },
   {
-    q: 'A fake repository and the class with the SQL implement the same interface. What does that show about the interface?',
+    q: 'FakeOrderRepository keeps the orders in a map, JdbcOrderRepository in Postgres, and OrderManagement works with both. What does OrderManagement know about where the orders live?',
     options: [
-      'It works only with a real database',
-      'It repeats the SQL of the table',
-      'It hides how the data is stored',
+      'That they live in a database',
+      'Nothing: it names only the interface',
+      'The table name, through the interface',
+    ],
+    correct: 1,
+    explain: 'OrderManagement names only OrderRepository, so it works the same with a map and with Postgres behind it. The interface hides how the orders are stored, and that makes the fake possible: a second, swappable implementation.',
+  },
+  {
+    q: 'A team puts the rule "only an open order, by its own customer" into the WHERE of the repository\'s SQL. What does a test with a fake repository then check?',
+    options: [
+      'The rule in the SQL, through the shared interface',
+      'Nothing at all, since a fake has no rules',
+      'The rule as the fake states it in Java',
     ],
     correct: 2,
-    explain: 'The service works the same with a map and with Postgres behind the interface, so the interface says nothing about the storage. That is what the Repository pattern asks for, and the fake is its second, swappable implementation.',
+    explain: 'The fake does not run the SQL. So it must check the same rule in its own Java code, or a test of a refusal could not pass. The test then checks the fake\'s copy of the rule. A rule that sits in the service has no such gap.',
+  },
+  {
+    q: 'The constructor of OrderManagement asks for an OrderRepository, and JdbcOrderRepository is marked @Repository. What does OrderManagement get in the app?',
+    options: [
+      'The object of JdbcOrderRepository, made by Spring',
+      'A new JdbcOrderRepository that the service makes',
+      'Nothing, until a test passes a fake',
+    ],
+    correct: 0,
+    explain: 'Spring\'s container makes one object of each class marked @Service, @Repository or @Component, and passes it to every constructor that asks for its type. JdbcOrderRepository implements OrderRepository, so its object fits. The service makes nothing itself: that is inversion of control.',
+  },
+  {
+    q: 'One test builds a service with in-memory fakes. Another test runs the real repository against Postgres. What are the two called?',
+    options: [
+      'Two unit tests, of two different sizes',
+      'An integration test, and a unit test',
+      'A unit test, and an integration test',
+    ],
+    correct: 2,
+    explain: 'The test with fakes checks one small piece on its own, with no database: a unit test. The test against Postgres checks that the code works with a part outside the app: an integration test. Only that one can find wrong SQL.',
+  },
+  {
+    q: 'A team has 200 tests that click through the whole app in a browser, and 5 unit tests. What does the test pyramid advise?',
+    options: [
+      'More whole-app tests, since they test the most',
+      'Many more unit tests, and few whole-app tests',
+      'The same number of tests in each layer',
+    ],
+    correct: 1,
+    explain: '"Write lots of small and fast unit tests. Write some more coarse-grained tests and very few high-level tests." A test higher in the pyramid is slower, and fails more often for reasons that have nothing to do with the rule that it tests.',
+  },
+  {
+    q: 'A team moves from hand-written SQL to an ORM. What does it lose?',
+    options: [
+      'The sight of which SQL statements run, and how many',
+      'Every way to write a statement by hand, for good',
+      'The repository interface that the services in the app call',
+    ],
+    correct: 0,
+    explain: 'The ORM writes the SQL, so the SQL no longer stands in the code. Hibernate\'s guide: "You cannot know that your persistence logic is correct until you\'ve actually inspected the SQL that\'s being executed." A team can still write some statements by hand, and the services can keep their interface.',
+  },
+  {
+    q: 'A service gets OrderJpaRepository, Spring Data\'s generic repository for the orders. What can the service do that no use case asks for?',
+    options: [
+      'Run the SQL that the team wrote',
+      'Nothing: only what the use cases need',
+      'Delete any order, with the inherited delete',
+    ],
+    correct: 2,
+    explain: 'JpaRepository gives every entity the same full set of methods, delete included: it "exposes a complete set of methods to manipulate your entities". A repository of your own has only the methods that a use case needs. Behind JpaRepository, Hibernate writes the SQL, not the team.',
+  },
+  {
+    q: 'A service names JpaRepository<Order, Long> directly. The orders move to MongoDB. What happens to the service?',
+    options: [
+      'Nothing: JpaRepository just works with each and every database',
+      'It must change: that interface is made for JPA',
+      'Nothing: Spring Data swaps the database behind it, unseen',
+    ],
+    correct: 1,
+    explain: 'JpaRepository is one of Spring Data\'s "persistence technology-specific abstractions": it is made for JPA. Spring Data has another interface for MongoDB, MongoRepository. So a service that names JpaRepository changes too. A service that names a repository of its own, such as OrderRepository, stays as it is.',
+  },
+  {
+    q: 'With JPA, the code calls entityManager.find(Order.class, orderId). Who writes the SELECT that reads the order?',
+    options: [
+      'The developer, inside the class Order',
+      'Spring Data, from the method\'s name',
+      'Hibernate, from the mapping on Order',
+    ],
+    correct: 2,
+    explain: 'The annotations on Order map the class to the table orders. From that mapping, Hibernate writes the SELECT, runs it and fills a new Order. Spring Data builds queries from the method names of its repository interfaces, but find is JPA\'s own method on the entity manager.',
+  },
+  {
+    q: 'OrderRepository is package-private in the module order. Where must its unit test sit to use it?',
+    options: [
+      'In the same package, under src/test/java',
+      'In the same folder, under src/main/java',
+      'In any package: tests see everything',
+    ],
+    correct: 0,
+    explain: 'Java looks only at the package, never at the folder. So a test under src/test/java with the same package line may use what the package hides. A test is no exception: in another package, it cannot use OrderRepository.',
+  },
+  {
+    q: 'Ticket Drop\'s app runs as three instances, behind one address. Why does the browser not need to know that?',
+    options: [
+      'It gets a cookie that ties it to one instance',
+      'It reaches the app only over HTTP, through the gateway',
+      'The page holds the addresses of all three app instances',
+    ],
+    correct: 1,
+    explain: 'The browser talks only HTTP, to the one address of the gateway, so it never sees how many instances run. That is why the app tier could grow on its own at level 1. The page holds no addresses of instances. And a cookie that ties a browser to one instance, a sticky session, is set by the gateway: the browser still sees one address.',
+  },
+  {
+    q: 'The web shop moves its orders from Postgres to MongoDB, behind the interface OrderRepository. The invoices stay in Postgres. What does the interface not carry over?',
+    options: [
+      'The one transaction around order and invoice',
+      'The four methods that the service calls',
+      'The fake that the tests pass in',
+    ],
+    correct: 0,
+    explain: 'The service, the fake and the tests name only the interface, so they stay as they are. But one transaction covered the order and the invoice only because both lived in one Postgres. With two databases, no transaction covers both: that is a dual write.',
+  },
+  {
+    q: 'Why do a controller, its service and its repository not scale apart?',
+    options: [
+      'They sit in three modules of the app',
+      'They run in one process, in every instance',
+      'Spring allows only one service in each instance',
+    ],
+    correct: 1,
+    explain: 'The three layers of the code are classes of one app, so every instance holds all three. Tiers that run in different places, such as the browser, the app and Postgres, can each be scaled on its own.',
+  },
+  {
+    q: 'OrderManagement works with OrderRepository, and gets it through its constructor. What is OrderRepository to OrderManagement?',
+    options: [
+      'One of its subclasses',
+      'One of its dependencies',
+      'One of its modules',
+    ],
+    correct: 1,
+    explain: 'The objects that a class works with are its dependencies: OrderManagement depends on OrderRepository. A subclass extends a class, and a module is a whole part of the app, not one object.',
+  },
+  {
+    q: 'A team uses JPA with Hibernate, and Spring Data on top. Who writes the class behind its repository interface?',
+    options: [
+      'The developer, by hand, with entityManager',
+      'Hibernate: it writes the class too',
+      'Spring Data: it makes the class',
+    ],
+    correct: 2,
+    explain: 'With Spring Data on top, the team writes only the interface, and Spring Data makes the class behind it. Hibernate writes the SQL, not the class. With JPA alone, the developer writes a class that calls entityManager.',
+  },
+  {
+    q: 'Since level 3, Ticket Drop\'s Postgres has a replica. Which load did that take off the primary?',
+    options: [
+      'Every write of the sales and holds',
+      'The reads that the app sends there',
+      'The writes of half of all sales',
+    ],
+    correct: 1,
+    explain: 'The replica answers the reads that the app itself sends there. Every write still goes to the one primary: the data tier grew for reads only.',
   },
   {
     q: 'The NexEd page shows the check line "at least three test classes, without a database or a server". A test class starts Spring for one module, with @ApplicationModuleTest. Does it probably count for that line?',

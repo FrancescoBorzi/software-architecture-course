@@ -10,7 +10,7 @@
 <body>
 <main>
 <header class="lesson-header">
-  <p class="kicker">Level 4, Find the Seams &middot; part 8 of 12 &middot; about 23 minutes</p>
+  <p class="kicker">Level 4, Find the Seams &middot; part 8 of 12 &middot; about 36 minutes</p>
   <h1>Events inside the app, say what happened and do not call</h1>
 </header>
 <p class="steps" data-steps="4">You need this for: step 4 of level 4.</p>
@@ -22,18 +22,19 @@
 <ul>
   <li><strong>The buyer waits for the venue.</strong> A slow box office makes every purchase slow. A box office that is down stops all sales.</li>
   <li><strong>A sale that never was.</strong> If the call works and the sale's transaction then fails, the venue knows a sale that Ticket Drop does not have.</li>
-  <li><strong>The code of the sale knows the box office.</strong> The next wish, such as a mail to the buyer, adds the next call to the same method.</li>
+  <li><strong>The code of the sale knows the box office.</strong> The next feature that somebody asks for, such as an email to the buyer, adds the next call to the same method.</li>
 </ul>
 
 
 <h2>The idea: announce a fact</h2>
-<p>The code of the sale calls nobody. It announces a fact: "a ticket was sold". Whoever cares about that fact listens, and the code of the sale does not know who they are.</p>
+<p>The code of the sale does not have to call anybody. It can announce a fact instead: "a ticket was sold". Whoever cares about that fact listens, and the code of the sale does not know who they are.</p>
 <p>An event that never leaves the app is an <strong>in-application event</strong>: one part of the app announces it, and other parts of the same app listen. Spring has such events built in.</p>
-<p>Spring's reference names the pattern behind them: "Essentially, this is the standard Observer design pattern" (<a href="https://docs.spring.io/spring-framework/reference/core/beans/context-introduction.html">Spring Framework</a>). The one that announces is the publisher. The ones that react are the listeners, the <strong>observers</strong> of the pattern's name.</p>
-<p>The NexEd page asks for such events between Ticket Drop's modules. This part shows how an event works and what it costs. <a href="09-an-event-that-survives-a-crash.html">Part 9</a> puts it side by side with the other ways to tell the box office, for your ADR.</p>
+<p>Spring's reference names the pattern behind them: "Essentially, this is the standard Observer design pattern" (<a href="https://docs.spring.io/spring-framework/reference/core/beans/context-introduction.html">Spring Framework</a>). The code of the sale announces the sale, so it is the <strong>publisher</strong>. The parts of the app that react to the sale are the listeners. The pattern's name calls them <strong>observers</strong>. Another common name for a listener is a <strong>subscriber</strong>.</p>
+<p>The code of the sale knows none of its listeners. So a team can add a second listener, such as one that mails the buyer, and the code of the sale does not change. Two parts of an app that know this little of each other are called loosely coupled.</p>
+<p>The NexEd page asks for such events between Ticket Drop's modules. This part shows how an event works and what it costs. <a href="09-an-event-that-survives-a-crash.html">Part 9</a> puts it side by side with the other ways to tell the box office, for the ADR of step 6.</p>
 
 <h2>One run: Anna buys seat B12</h2>
-<p>The picture shows one run with a listener that hears the event after the commit, on another thread. The section "The choice: when and where the listener runs" below compares that setting with two others.</p>
+<p>The picture shows one run with a listener that hears the event after the commit, on another thread. The section "The choice: when the listener runs, and on which thread" below compares that setting with two others.</p>
 <figure class="diagram">
 <svg viewBox="0 0 640 232" role="img" aria-labelledby="d9-title">
   <title id="d9-title">One sale with an event. On the thread of Anna's request, the sale's transaction marks the seat as sold, adds the order and publishes an event. Then it commits, and Anna gets her response. After the commit, on another thread, the listener gets the event and calls the box office.</title>
@@ -77,7 +78,7 @@
 
 <h2>How it works: three pieces of code</h2>
 <p>Ticket Drop's event is yours to write. The code here is the web shop's, with the names that Spring Modulith's reference uses in its own example: a service <code>OrderManagement</code> announces that an order was completed, with the event <code>OrderCompleted</code>. In the web shop, the module shipping listens, and books a parcel with the carrier. Spring Modulith is the Spring team's library for modules inside one app (<a href="06-a-modular-monolith.html">Part 6</a>).</p>
-<p>The event is a record, named in the past tense like the notes of a storm (<a href="01-event-storming.html">Part 1</a>):</p>
+<p>The event is a record, named in the past tense, like the events of an event storm (<a href="01-event-storming.html">Part 1</a>):</p>
 <pre><code>public record <mark>OrderCompleted</mark>(long orderId, String customer,
         String address, String country) {
 }</code></pre>
@@ -93,75 +94,140 @@ class ShipmentBooker {
     }
 }</code></pre>
 <ul>
-  <li><code>record OrderCompleted(…)</code>: a fact about the past. A record's fields cannot change, and neither can a fact. It carries what a listener needs: whose order it is, and where the parcel must go. So a listener never has to ask the module order for more.</li>
+  <li><p><code>record OrderCompleted(…)</code>: the event states a fact about the past, that an order was completed. A record's fields cannot change, and a fact cannot change either.</p>
+  <p>The data that an event carries is called its <strong>payload</strong>. The payload of <code>OrderCompleted</code> is the four fields of the record. They hold what a listener needs: whose order it is, and where the parcel must go. So a listener never has to ask the module order for more.</p></li>
   <li><code>events.publishEvent(…)</code>: hands the fact to Spring. Order's code names no listener.</li>
-  <li><code>@ApplicationModuleListener</code>: an annotation of Spring Modulith. It marks a listener in another module. Spring calls the method <code>on</code> for every <code>OrderCompleted</code>.</li>
+  <li><code>@ApplicationModuleListener</code>: an annotation of Spring Modulith. It marks a listener in another module. Spring calls the method <code>on</code> for every <code>OrderCompleted</code>, the type of its parameter.</li>
 </ul>
 <p>For Ticket Drop's event, the name comes from your storm. Its fields follow from what its listeners need: <a href="11-an-anti-corruption-layer.html">Part 11</a> shows what the box office wants to hear of a sale.</p>
 
-<h2>The choice: when and where the listener runs</h2>
-<p>Spring has three settings for a listener. They differ in what the buyer feels when the box office is slow or down:</p>
+<h2>The choice: when the listener runs, and on which thread</h2>
+<p>The listener calls the box office, and the box office can be slow or down. Two questions decide what the buyer feels of that:</p>
+<ul>
+  <li><strong>When does the listener run: before or after the sale's commit?</strong> If it runs before the commit, it runs inside the sale's transaction. Then an exception in the listener rolls the sale back. If it runs after the commit, the sale is already saved, and a listener that fails cannot undo it.</li>
+  <li><p><strong>On which thread does it run: the buyer's, or another one?</strong> The buyer's thread is the thread that handles the buyer's request. If the listener runs on that thread, the buyer's response waits until the listener is done. If it runs on another thread, the response goes out at once.</p>
+  <p>A listener on the buyer's thread is called <strong>synchronous</strong>: the publisher, the code of the sale, waits until the listener is done. A listener on another thread is called <strong>asynchronous</strong>: the publisher goes on at once, and the listener does its work a moment later. In Spring, the annotation <code>@Async</code> on the listener's method asks for another thread.</p></li>
+</ul>
+<p>Spring has three settings for a listener. Each one is an annotation on the listener's method, and each one answers the two questions in its own way:</p>
 <div class="table-scroll">
 <table>
-  <tr><th>The listener is marked</th><th>It runs</th><th>When it is slow, or fails</th></tr>
-  <tr><td><code>@EventListener</code></td><td>Inside <code>publishEvent</code>: on the buyer's thread, in the sale's transaction</td><td>The buyer waits. The listener's exception rolls the sale back</td></tr>
-  <tr><td><code>@TransactionalEventListener</code></td><td>After the commit, still on the buyer's thread</td><td>The sale is safe: Spring only logs the listener's exception. But the buyer still waits</td></tr>
-  <tr><td>The same, plus <code>@Async</code></td><td>After the commit, on another thread</td><td>The buyer does not wait. But no code waits for the listener: a failure goes unnoticed, and the event is lost (<a href="09-an-event-that-survives-a-crash.html">Part 9</a>)</td></tr>
+  <tr><th>The listener is marked</th><th>When it runs</th><th>On which thread</th><th>So, when the box office is slow or down</th></tr>
+  <tr><td><code>@EventListener</code></td><td>Before the commit, in the sale's transaction</td><td>The buyer's: synchronous</td><td>The buyer waits. The listener's exception rolls the sale back</td></tr>
+  <tr><td><code>@TransactionalEventListener</code></td><td>After the commit</td><td>The buyer's: synchronous</td><td>The sale is safe: Spring only logs the listener's exception. But the buyer still waits</td></tr>
+  <tr><td><code>@TransactionalEventListener</code> plus <code>@Async</code></td><td>After the commit</td><td>Another thread: asynchronous</td><td>The buyer does not wait. But no code waits for the listener: Spring only logs a failure, and the event is lost (<a href="09-an-event-that-survives-a-crash.html">Part 9</a>)</td></tr>
 </table>
 </div>
-<p>The first row is Spring's default. Its reference: "the <code>publishEvent()</code> method blocks until all listeners have finished processing the event". And a listener then "operates inside the transaction context of the publisher". The second row's "only logs" was read in the source code of Spring Framework 7.0, in December 2026.</p>
-<p><code>@ApplicationModuleListener</code> makes a listener run as in the third row: after the commit, on another thread. It stands for three annotations (<a href="https://docs.spring.io/spring-modulith/reference/2.0/events.html">Spring Modulith's reference</a>): <code>@TransactionalEventListener</code>, <code>@Async</code>, and <code>@Transactional</code> with a new transaction. In that new transaction, the listener's own writes are saved all or nothing, such as a row for each parcel that it booked with the carrier (<a href="12-exactly-once.html">Part 12</a>).</p>
+<p>The first row is Spring's default: the listener runs inside the call of <code>publishEvent</code>. Spring's reference: "the <code>publishEvent()</code> method blocks until all listeners have finished processing the event". And a listener then "operates inside the transaction context of the publisher". The second row's "only logs" was read in the source code of Spring Framework 7.0, in December 2026. For the third row, the Javadoc of <code>@EnableAsync</code> says it. That annotation switches <code>@Async</code> on in a Spring app. An exception of an <code>@Async</code> method that returns nothing is by default "only logged" (<a href="https://docs.spring.io/spring-framework/docs/current/javadoc-api/org/springframework/scheduling/annotation/EnableAsync.html">Spring Framework 7.1</a>).</p>
+<p>A plain method call between two modules is synchronous too. When the code of the sale calls another module, it waits for the result.</p>
+<p><a href="02-bounded-contexts-and-the-context-map.html">Part 2</a> compared a call and an event in a table. In that table, an event gives the module that announces it two things: it does not wait, and it goes on when the other side is down. An event inside the app gives both only with the third setting above, the one with <code>@Async</code>. With <code>@EventListener</code> or <code>@TransactionalEventListener</code> alone, the buyer waits.</p>
+<p><code>@ApplicationModuleListener</code>, the annotation on the listener above, gives the third row: the listener runs after the commit, on another thread.</p>
+<p>That annotation is short for three annotations (<a href="https://docs.spring.io/spring-modulith/reference/2.0/events.html">Spring Modulith's reference</a>): <code>@TransactionalEventListener</code>, <code>@Async</code>, and <code>@Transactional</code> with a new transaction.</p>
+<p><code>@TransactionalEventListener</code> and <code>@Async</code> together make the third row of the table. When the listener runs, the sale's transaction is already committed. So <code>@Transactional</code> with a new transaction gives the listener a transaction of its own. In that transaction, the listener's own writes are saved all or nothing, such as a row for each parcel that it booked with the carrier (<a href="12-exactly-once.html">Part 12</a>).</p>
 <p>What this setting gives, and what it costs:</p>
 <ul>
   <li><strong>After the commit:</strong> a listener never hears of a change that is rolled back a moment later.</li>
   <li><strong>On another thread:</strong> the response does not wait for the listener.</li>
-  <li><strong>The price:</strong> no code waits for the listener, so nobody notices when it fails (<a href="09-an-event-that-survives-a-crash.html">Part 9</a>).</li>
+  <li><strong>The price:</strong> no code waits for the listener. So when it fails, Spring only logs the failure, and no code acts on it (<a href="09-an-event-that-survives-a-crash.html">Part 9</a>).</li>
 </ul>
-<p>You can see what the first row costs in your own app, and that makes evidence for your ADR. Buy a few seats while the box office works, by hand or with the load test of the earlier levels. Note whether every purchase succeeds, and how long the slowest one takes. Then make the box office refuse every call, and buy again in the same way, with the same number of buyers and of seats. The pretend box office that comes with Ticket Drop has a setting for refusing: its source file, in the starter's folder <code>infra</code>, names it.</p>
-<p>How to read the two runs: with a listener of the first row of the table, the purchases of the second run probably fail, because the listener's exception rolls the sale back. With a listener of the second or the third row, they succeed, and the slowest takes about as long as in the first run. The pretend box office refuses at once. So these two runs do not tell the second row from the third: only a slow box office would show the buyer waiting.</p>
+<p>Once your listener calls the box office (step 6), you can see what the first row costs in your own app. That makes evidence for the ADR of step 6. Buy a few seats while the box office works, by hand or with the load test of the earlier levels. Note whether every purchase succeeds, and how long the slowest one takes. Then make the box office refuse every call, and buy again in the same way, with the same number of buyers and of seats. Ticket Drop comes with a pretend box office: a small program in the starter's folder <code>infra</code> that stands in for the venue's system. It answers at the address in step 6 of the NexEd page. Its source file names a setting that makes it refuse every call.</p>
+<p>How to read the two runs: with a listener of the first row of the table, the purchases of the second run probably fail, because the listener's exception rolls the sale back. With a listener of the second or the third row, they succeed, and the slowest takes about as long as in the first run. The pretend box office refuses at once. So these two runs cannot show the difference between the second row and the third: only a slow box office would show the buyer waiting.</p>
 
 <h2>The price: a gap, and a longer search</h2>
 <ul>
-  <li><p><strong>Two steps with a gap.</strong> Between the sale and the listener's call, Ticket Drop has a sale that the box office does not know. Somebody who scans that ticket at the door in that moment finds nothing. This is eventual consistency: Ticket Drop and the box office agree a moment later, not at every moment. Level 3 met it with the replica.</p>
+  <li><p><strong>Two steps with a gap.</strong> Between the sale and the listener's call, Ticket Drop has a sale that the box office does not know. If the venue looks the ticket up in its box office in that moment, it probably finds nothing, because the box office does not know the sale yet. This is eventual consistency: Ticket Drop and the box office agree a moment later, not at every moment. Level 3 met it with the replica.</p>
   </li>
   <li><strong>Harder to follow.</strong> No line in the sale says what happens next. To find out, a developer searches the code for the listeners of the event.</li>
   <li><strong>Not for a result.</strong> A listener cannot hand anything back to the publisher. A module that needs a result now still makes a call (<a href="02-bounded-contexts-and-the-context-map.html">Part 2</a>).</li>
 </ul>
 <p>These events never leave the app. No other program can listen to them. There is no message broker here: no separate server, such as RabbitMQ, that carries messages from one program to another.</p>
 
+<h2 id="event-sourcing">Event sourcing: the events are the truth</h2>
+<p>In Ticket Drop, the tables hold the truth: the row of seat B12 in the table <code>seats</code> says "sold". The events of this part are only messages. The event of a sale tells the listeners about that sale, and nothing more. If every event were lost, Ticket Drop would still know every sale from its tables.</p>
+<p>But the row of seat B12 holds only its latest state, because each <code>UPDATE</code> writes over the state before it. So the table <code>seats</code> cannot say who held seat B12 before its buyer, or when a hold ran out.</p>
+<p><strong>Event sourcing</strong> is another way to store data, and it does the opposite: the events hold the truth, and the tables do not. The app would store every change as an event, in a list to which rows are only added. Such a list is called an event log, or an event store.</p>
+<p>The app would work out the state of seat B12 from that list, by reading the seat's events in order. That is called replaying the events.</p>
+<figure class="diagram">
+<svg viewBox="0 0 640 158" role="img" aria-labelledby="d15-title">
+  <title id="d15-title">Left, today: the table seats holds the truth, seat B12 is sold. The event of the sale is a message that tells the listeners. Right, event sourcing: a list of four events is the truth. Anna held B12, her hold ran out, Bob held it, and Bob bought it. Rows are only added. Replaying the four events gives the state of the seat: sold.</title>
+  <defs>
+    <marker id="d15-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" class="dg-arrow" />
+    </marker>
+  </defs>
+  <text x="6" y="18" class="dg-label">Today: the row is the truth</text>
+  <rect x="6" y="30" width="140" height="52" rx="4" class="dg-core" />
+  <text x="76" y="51" text-anchor="middle" class="dg-label">table seats</text>
+  <text x="76" y="69" text-anchor="middle" class="dg-text">B12: sold</text>
+  <path d="M 146 56 L 180 56" class="dg-line dg-dashed" marker-end="url(#d15-arrow)" />
+  <rect x="182" y="38" width="100" height="36" rx="4" class="dg-soft" />
+  <text x="232" y="61" text-anchor="middle" class="dg-text">sale event</text>
+  <text x="182" y="98" class="dg-muted">a message: it only</text>
+  <text x="182" y="112" class="dg-muted">tells the listeners</text>
+
+  <text x="320" y="18" class="dg-label">Event sourcing: the events are the truth</text>
+  <rect x="320" y="30" width="196" height="120" rx="4" class="dg-core" />
+  <text x="332" y="52" class="dg-mono">1  B12 held by Anna</text>
+  <text x="332" y="72" class="dg-mono">2  Anna's hold ran out</text>
+  <text x="332" y="92" class="dg-mono">3  B12 held by Bob</text>
+  <text x="332" y="112" class="dg-mono">4  B12 sold to Bob</text>
+  <text x="332" y="138" class="dg-muted">rows are only added</text>
+  <path d="M 516 82 L 552 82" class="dg-line" marker-end="url(#d15-arrow)" />
+  <text x="534" y="72" text-anchor="middle" class="dg-muted">replay</text>
+  <rect x="554" y="58" width="80" height="48" rx="4" class="dg-soft" />
+  <text x="594" y="79" text-anchor="middle" class="dg-text">B12: sold</text>
+  <text x="594" y="96" text-anchor="middle" class="dg-muted">worked out</text>
+</svg>
+<figcaption>Today, the row in the table seats is the truth: seat B12 is sold. The event of the sale is a message that only tells the listeners about the sale. With event sourcing, the list of events is the truth, and rows are only added to it. The list says: Anna held B12, her hold ran out, Bob held it, and Bob bought it. Replaying those four events gives the state of the seat: sold.</figcaption>
+</figure>
+<p>Martin Fowler: "The event store becomes the principal source of truth, and the system state is purely derived from it" (<a href="https://martinfowler.com/articles/201701-event-driven.html">What do you mean by "Event-Driven"?</a>). His example is a version-control system such as Git. There, "The log of all the commits is the event store and the working copy of the source tree is the system state".</p>
+<p>What event sourcing gains, and what it costs:</p>
+<ul>
+  <li><strong>It gains the history.</strong> Who held seat B12 before Bob? The list says: Anna. The app can also work out the state of seat B12 at an earlier moment: it replays the events up to that moment.</li>
+  <li><p><strong>It costs a second place for the state.</strong> The seat map shows every seat of a concert at once. Replaying the events of each seat for every visitor would be slow: microservices.io calls such reads "complex and inefficient" (<a href="https://microservices.io/patterns/data/event-sourcing.html">Event sourcing</a>).</p>
+  <p>So an app with event sourcing also keeps the current state in tables, which it builds from the events. Those tables are for reading: the events stay the truth.</p></li>
+  <li><strong>It costs old events that must stay readable.</strong> The events are kept for ever, and their fields change over the years. Fowler: "We have to figure out how to deal with changes in the schema of events over time."</li>
+  <li><strong>It costs care with other systems.</strong> When the app replays the events, it must not report every old sale to the box office again. Fowler: "Replaying events becomes problematic when results depend on interactions with outside systems."</li>
+</ul>
+<p>When does event sourcing fit? When the history itself is what the business needs. Fowler's example is accounting: the transactions of an account are its events, and its balance is worked out from them. For most apps, tables with the current state are simpler.</p>
+
 <h2>Traps</h2>
 <ul>
-  <li>If the event carries only a number, every listener must call the publisher's module for the rest. The listeners then depend on that module's API after all. And they may read newer data than the fact that they heard.</li>
-  <li>If the event is named as an order to somebody, such as <code>ReportSaleToBoxOffice</code>, the publisher decides what the listener does. That is a call in disguise. An event states a fact, and each listener decides what to do with it.</li>
+  <li>If the event's payload is only a number, such as the order's number, the listeners do not get what they need, such as the address. Every listener must then call the publisher's module for it. So the listeners depend on that module's API after all. And that module returns its current data, which may be newer than the fact that the listener heard.</li>
+  <li>If the payload carries everything that the publisher knows about the order, each listener may come to rely on any of those fields. Then the publisher probably can no longer change a field freely, because a listener that it does not know may read that field. So a payload holds what the listeners need, and not more.</li>
+  <li>If the event is named as a command (<a href="01-event-storming.html">Part 1</a>), such as <code>ReportSaleToBoxOffice</code>, the publisher decides what the listener does. That is a call in disguise. An event states a fact, and each listener decides what to do with it.</li>
   <li>If <code>publishEvent</code> runs outside a transaction, a listener that waits for the commit is never called. Spring's reference: "If no transaction is running, the listener is not invoked at all" (<a href="https://docs.spring.io/spring-framework/reference/data-access/transaction/event.html">Spring Framework</a>). Nothing fails. That happens, for example, when the method's <code>@Transactional</code> does not work, because the method is called from another method of the same object (<a href="04-one-transaction-per-use-case.html">Part 4</a>).</li>
+  <li>If a team publishes events, or sends them to a message broker, and calls that event sourcing, it mixes up two things. Its events are messages, and in event sourcing the events are the truth. As long as the tables hold the truth, the events are only messages.</li>
 </ul>
 
 <dl class="terms">
   <dt>In-application event</dt>
   <dd>A plain Java record published with Spring's <code>ApplicationEventPublisher</code> and handled inside the same app. The publisher does not know who listens.
     <span class="avoid">Also called: Spring application event.</span></dd>
+  <dt>Payload (of an event)</dt>
+  <dd>The data that an event carries. For example: <code>OrderCompleted</code> carries the order's number, the customer and the address.</dd>
   <dt>@ApplicationModuleListener</dt>
   <dd>Spring Modulith's listener for events between modules. It runs after the commit, asynchronously, in its own transaction.</dd>
   <dt>Observer</dt>
   <dd>A publisher announces an event, and listeners react without the publisher knowing them. In Spring: <code>ApplicationEventPublisher</code> and <code>@EventListener</code>.
-    <span class="avoid">Also called: publish-subscribe, listener.</span></dd>
+    <span class="avoid">Also called: publish-subscribe. Spring calls each observer a listener.</span></dd>
+  <dt>Event sourcing</dt>
+  <dd>The event log is the truth. Current state is whatever replaying the log gives.</dd>
 </dl>
 
 
 
 <details>
-  <summary>FAQ (5 questions)</summary>
+  <summary>FAQ (3 questions)</summary>
   <p><strong>Does Laravel have events inside the app too?</strong> Yes. Laravel's docs call its events "a simple observer pattern implementation". If an event's class implements <code>ShouldDispatchAfterCommit</code>, Laravel holds the event back "until the current database transaction is committed" (<a href="https://laravel.com/docs/12.x/events">Events</a>).</p>
-  <p><strong>Is this event sourcing?</strong> No. In event sourcing, the stored events are the truth, and the tables are built from them (level 8). Here the tables are the truth. The event only tells others that something changed.</p>
-  <p><strong>Can several listeners hear one event?</strong> Yes, and that is the gain. A second listener, such as one that mails the buyer, needs no change in the publisher.</p>
   <p><strong>Must the app switch <code>@Async</code> on, with <code>@EnableAsync</code>?</strong> Not for a listener marked <code>@ApplicationModuleListener</code>. Spring Modulith switches <code>@Async</code> on by itself, unless the app has its own configuration for it (read in the source code of Spring Modulith 2.0.9, in December 2026).</p>
-  <p><strong>Do the later levels keep this event?</strong> Not as an event inside one app: level 5 cuts the app into services.</p>
+  <p><strong>Do the later levels keep this event?</strong> Yes, and level 5 sends it further. The event is still published inside the shop, as here. At level 5, the shop also sends it to RabbitMQ, a message broker, with the help of Spring Modulith. The box office module, by then an app of its own, receives it from there.</p>
 </details>
 
 <div class="callout">
   <span class="label">Exam</span>
-  <p><strong>Event-Driven Logic.</strong> Sufficient: "Correctly identifies and implements 'Events' to notify different parts of the system of state changes." Its Unsatisfactory level is the quick way above, made a habit: "synchronous HTTP calls for every internal communication". Its Good level, Event Sourcing or CQRS, is level 8's.</p>
-  <p><strong>Behavioral Pattern Logic.</strong> Sufficient: "Implements Observer, Command, or State patterns to manage complex behavioral flows and event-driven logic." These events are the Observer pattern: the code that announces is the publisher, and each listener is an observer. The State and Command patterns are the Pattern Workshop's (level 14).</p>
+  <p><strong>Event-Driven Logic.</strong> Sufficient: "Correctly identifies and implements 'Events' to notify different parts of the system of state changes." Its Unsatisfactory level describes the quick way from the start of this part, one more call in the sale, made a habit. Its text: "Uses synchronous HTTP calls for every internal communication, causing high latency and tight coupling."</p>
+  <p>Its Good level: "Demonstrates advanced event patterns like Event Sourcing or CQRS to manage complex distributed state." No level builds event sourcing or CQRS. This part explains event sourcing, and level 5 explains CQRS.</p>
+  <p><strong>Behavioral Pattern Logic.</strong> Sufficient: "Implements Observer, Command, or State patterns to manage complex behavioral flows and event-driven logic." These events are the Observer pattern: the code that announces is the publisher, and each listener is an observer. The Pattern Workshop (level 14) builds the State pattern. It also explains the Command pattern. No level has you build it.</p>
 </div>
 
 <h2>Check yourself</h2>
@@ -204,7 +270,7 @@ renderQuiz('quiz', [
       'Observer',
     ],
     correct: 2,
-    explain: 'Spring\'s reference calls its events "the standard Observer design pattern": a publisher announces, and the listeners, the observers, react without the publisher knowing them. An event is no command: it states a fact, and orders nobody. The State and Command patterns belong to the Pattern Workshop.',
+    explain: 'Spring\'s reference calls its events "the standard Observer design pattern": a publisher announces, and the listeners, the observers, react without the publisher knowing them. The Pattern Workshop (level 14) builds the State pattern, and explains the Command pattern.',
   },
   {
     q: 'Why is an event a record whose fields cannot change?',
@@ -235,6 +301,16 @@ renderQuiz('quiz', [
     ],
     correct: 1,
     explain: 'Such a listener runs after the commit, so the use case is safe. But it still runs on the customer\'s thread, so the response waits for it. Only with @Async does the listener move to another thread.',
+  },
+  {
+    q: 'A listener runs on the thread that handles the buyer\'s request. What is such a listener called?',
+    options: [
+      'Synchronous: the publisher waits until it is done',
+      'Asynchronous: the publisher does not wait for it',
+      'Loosely coupled: the publisher does not know it',
+    ],
+    correct: 0,
+    explain: 'A listener on the buyer\'s thread makes the publisher wait until it is done, and with it the buyer\'s response. A listener on another thread, with @Async, is asynchronous. Loosely coupled says how little the publisher knows of its listeners, not which thread runs them.',
   },
   {
     q: 'A use case publishes an event and then fails, so its transaction is rolled back. Does a listener marked @ApplicationModuleListener hear of the event?',
@@ -287,6 +363,16 @@ renderQuiz('quiz', [
     explain: 'Each listener must then ask the publisher\'s module for what it needs. So the listeners depend on that module after all, and they may read newer data than the fact they heard. An event that carries what its listeners need avoids both.',
   },
   {
+    q: 'A web shop puts every field that it knows about an order into the payload of OrderCompleted. What does that probably cost later?',
+    options: [
+      'Listeners that must call the shop for more data',
+      'Fields that the shop can no longer change freely',
+      'Listeners that hear of the order only much later',
+    ],
+    correct: 1,
+    explain: 'Each listener may come to rely on any field of the payload, and the shop does not know its listeners. So a change of any field can break one of them. Calls for more data are the cost of the opposite mistake, a payload with only a number. When a listener runs depends on its setting, not on the payload.',
+  },
+  {
     q: 'A web shop names an event SendInvoiceToCustomer. What is wrong with that name?',
     options: [
       'It is a command, not a fact',
@@ -317,14 +403,64 @@ renderQuiz('quiz', [
     explain: 'In event sourcing, the stored events are the truth, and the tables are built from them. Here the tables are the truth, and the event only tells others that something changed. A message broker has nothing to do with the difference.',
   },
   {
-    q: 'A second part of the app wants to react to the same event. What must change in the publisher?',
+    q: 'A bank stores each account with event sourcing, in place of a table that holds the balance. Which question can it answer now that it could not answer before?',
     options: [
-      'One more call, after the first',
-      'One more event, for that listener',
-      'Nothing: it gets one more listener',
+      'Which customers looked at the account today',
+      'Why the customer chose this one bank',
+      'What the balance was on 1 March',
     ],
     correct: 2,
-    explain: 'The publisher names no listener, so a new listener needs no change there. With calls, each new wish adds a line to the publisher\'s method.',
+    explain: 'Each UPDATE of the balance wrote over the one before, so the table knew only today\'s balance. The list of transactions keeps every change, so the bank can replay it up to 1 March. But it keeps only changes of the account: no visit, and no reason for a choice.',
+  },
+  {
+    q: 'When does event sourcing fit an app best?',
+    options: [
+      'When the app must publish events to other modules',
+      'When the app sends events through a message broker',
+      'When the history itself is what the business needs',
+    ],
+    correct: 2,
+    explain: 'Fowler\'s example is accounting: the transactions of an account are its events, and its balance is worked out from them. Publishing events, inside the app or through a broker, is no reason for it: those events are messages. For most apps, tables with the current state are simpler.',
+  },
+  {
+    q: 'An app with event sourcing replays its events to work out the state of a seat. What must it take care of?',
+    options: [
+      'Not to report old sales to the box office again',
+      'Not to replay events that are older than a day',
+      'Not to keep the events once the state is built',
+    ],
+    correct: 0,
+    explain: 'A replay reads every event again, the old ones too. If the replay also called the box office, the venue would hear of old sales again. Fowler: "Replaying events becomes problematic when results depend on interactions with outside systems." The events are the truth, so they are all kept.',
+  },
+  {
+    q: 'An app with event sourcing keeps its events for years. What does that cost when an event gets a new field?',
+    options: [
+      'Every old event is deleted and written again',
+      'Old events without the field must stay readable',
+      'Nothing: the tables hold the truth, not events',
+    ],
+    correct: 1,
+    explain: 'The events are kept for ever, and their fields change over the years. So the app must still read an event that was written before the change. Fowler: "We have to figure out how to deal with changes in the schema of events over time." With event sourcing, the events are the truth, so none is deleted.',
+  },
+  {
+    q: 'An app with event sourcing shows a seat map with every seat of a concert. Why does it also keep tables with the current state?',
+    options: [
+      'Replaying the events of every seat for each visitor is slow',
+      'The events are deleted once the tables are built from them',
+      'The tables are the truth, and the events are only copies',
+    ],
+    correct: 0,
+    explain: 'The seat map would mean replaying the events of every seat, for every visitor: microservices.io calls such reads "complex and inefficient". So the app builds tables with the current state from the events. Those tables are for reading: the events stay the truth, and none is deleted.',
+  },
+  {
+    q: 'Two modules are loosely coupled: one announces an event, and the other only listens. What can still break the listener?',
+    options: [
+      'A new class name in the publisher',
+      'A changed field of the event\'s payload',
+      'A second listener for the same event',
+    ],
+    correct: 1,
+    explain: 'The publisher knows none of its listeners, so its class names and a new listener change nothing for them. But every listener reads the payload, so a change of its fields can break one. That is why a payload holds what the listeners need, and not more.',
   },
   {
     q: 'A use case publishes an event. A developer reads its method, to learn what happens after it. What do they find there?',
@@ -344,7 +480,7 @@ renderQuiz('quiz', [
       'A slow response, then an error',
     ],
     correct: 1,
-    explain: 'The response went out when the use case committed. The listener runs later, on a thread of its own, so its slowness and its failure never reach the customer. The price: no code notices the failure either.',
+    explain: 'The response went out when the use case committed. The listener runs later, on a thread of its own, so its slowness and its failure never reach the customer. The price: Spring only logs the failure, and no code acts on it.',
   },
   {
     q: 'The exam\'s criterion Event-Driven Logic names a habit as its Unsatisfactory level. Which one?',

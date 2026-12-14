@@ -10,7 +10,7 @@
 <body>
 <main>
 <header class="lesson-header">
-  <p class="kicker">Level 4, Find the Seams &middot; part 11 of 12 &middot; about 26 minutes</p>
+  <p class="kicker">Level 4, Find the Seams &middot; part 11 of 12 &middot; about 32 minutes</p>
   <h1>An anti-corruption layer, SOAP stays in one module</h1>
 </header>
 <p class="steps" data-steps="6">You need this for: step 6 of level 4.</p>
@@ -27,11 +27,11 @@
   <tr><td>JSON over HTTP</td><td>SOAP: XML in an envelope</td></tr>
 </table>
 </div>
-<p>The venue's codes are listed at the top of the source file of the pretend box office, in the starter's folder <code>infra</code>: concert 1 is <code>PBOA-001</code>.</p>
+<p>Ticket Drop comes with a pretend box office: a small program in the starter's folder <code>infra</code> that stands in for the venue's system. The venue's codes are listed at the top of its source file: concert 1 is <code>PBOA-001</code>.</p>
 <p>Say these words get into the rest of the code: a column <code>performance_code</code> in a table, or a field <code>seatRow</code> in the event that announces a sale. Then Ticket Drop's model is shaped by the venue's. A change at the venue, or a second venue with other codes, means changes all over the app.</p>
 
 <h2>The idea: one translator at the border</h2>
-<p>One module stands between Ticket Drop and the venue's box office. On one side of the module are the venue's words, on the other side Ticket Drop's words, and the module translates between them. No word of the venue's language gets past the module.</p>
+<p>One module can stand between Ticket Drop and the venue's box office. On one side of the module are the venue's words, on the other side Ticket Drop's words, and the module translates between them. No word of the venue's language gets past the module.</p>
 <p>Domain-driven design calls such a translator an <strong>anti-corruption layer</strong>. Eric Evans named it. Ticket Drop depends on the venue's box office, so Ticket Drop is the downstream side (<a href="02-bounded-contexts-and-the-context-map.html">Part 2</a>). The downstream side builds "an isolating layer". That layer offers what the other system can do "in terms of your own domain model" (Evans's DDD Reference, quoted on <a href="https://github.com/ddd-crew/context-mapping">Context Mapping</a>, a page of the group DDD Crew on GitHub).</p>
 <p>The NexEd page asks for exactly this: report every sale "from a module of its own, so that SOAP stays inside it".</p>
 <figure class="diagram">
@@ -73,6 +73,28 @@
 </figure>
 <p>How Ticket Drop's layer does that is your work. So the code in the rest of this part comes from another business: the web shop of the earlier parts. Its module shipping books each parcel with a carrier, another company whose old system speaks SOAP too. The carrier wants the order's number in its own form (order 1042 becomes <code>SHOP-1042</code>), the street and the house number apart, and a code for the country.</p>
 
+<h2>The choice: translate, or follow</h2>
+<p>A translator is one of two ways to live with another system's words. <a href="02-bounded-contexts-and-the-context-map.html">Part 2</a> named both ways for the downstream side: it can follow the upstream side's words, or translate them. This section shows what each way does to the app, in the web shop.</p>
+<p>If the web shop followed, it would use the carrier's words as they are, in its own code. For example, the shop's event for a completed order would then carry the carrier's fields:</p>
+<pre><code>public record OrderCompleted(long orderId, <mark>String reference</mark>,
+        <mark>String street</mark>, <mark>String houseNumber</mark>, <mark>String countryCode</mark>) {
+}</code></pre>
+<ul>
+  <li><code>reference</code>, <code>street</code>, <code>houseNumber</code>, <code>countryCode</code>: the carrier's names, which would then stand inside the shop's own event. To fill them, the module order would have to know the carrier's forms, such as <code>SHOP-1042</code> and <code>NL</code>. And every listener of the event would read the carrier's words.</li>
+</ul>
+<p>Domain-driven design calls this way <strong>conformist</strong>: the downstream side, here the shop, conforms to the model of the upstream side, the carrier. Eric Evans gives its price and its gain in one sentence. Conformity "cramps the style of the downstream designers", but "choosing conformity enormously simplifies integration" (quoted on <a href="https://github.com/ddd-crew/context-mapping">DDD Crew's page</a>).</p>
+<p>In plain words: the shop's developers could no longer name things in their own way, and in return they would write no translator.</p>
+<div class="table-scroll">
+<table>
+  <tr><th></th><th>Follow: conformist</th><th>Translate: an anti-corruption layer</th></tr>
+  <tr><td>What the app's code does</td><td>It uses the other system's words wherever it handles that data</td><td>It keeps its own words. One module turns them into the other system's</td></tr>
+  <tr><td>The extra code</td><td>None</td><td>The translator and its tests</td></tr>
+  <tr><td>A change at the other system reaches</td><td>Every class that uses the other system's words</td><td>Only the translator</td></tr>
+  <tr><td>It fits when</td><td>The other side's words fit your own model as they are</td><td>The words do not fit, or a second system with other words may come</td></tr>
+</table>
+</div>
+<p>For Ticket Drop's box office, the NexEd page decides: the venue's words stay inside one module. And they would not fit: Ticket Drop names a seat with one label, such as <code>B12</code>, and the venue names it with a row and a number. A second venue could also bring other codes. So the rest of this part shows a translator.</p>
+
 <h2>SOAP and WSDL, in short</h2>
 <ul>
   <li><strong>SOAP</strong> is a protocol for calls between systems. Every message is an XML document: "a mandatory SOAP envelope, an optional SOAP header, and a mandatory SOAP body" (<a href="https://www.w3.org/TR/2000/NOTE-SOAP-20000508/">W3C, SOAP 1.1</a>). The data is in the body.</li>
@@ -88,7 +110,7 @@
   &lt;CountryCode&gt;<mark>NL</mark>&lt;/CountryCode&gt;
 &lt;/BookShipment&gt;
 &lt;/soap:Body&gt;&lt;/soap:Envelope&gt;</code></pre>
-<p>The envelope and the body are the wrapping that every SOAP message has. Inside them, <code>BookShipment</code> is the operation that is called. Its four fields carry the booking under the carrier's names. The shop's order 1042 has become <code>SHOP-1042</code>. Its address "Dorpsstraat 12" has become a street and a house number, and "Netherlands" has become <code>NL</code>. Each <code>xmlns</code> names the vocabulary that its elements belong to. The envelope's is SOAP's own, and it is the same in every SOAP 1.1 message. That of <code>BookShipment</code> is the carrier's: the <code>targetNamespace</code> at the top of its WSDL.</p>
+<p>The envelope and the body are the wrapping that every SOAP message has. Inside them, <code>BookShipment</code> is the operation that is called. Its four fields carry the booking under the carrier's names. The shop's order 1042 has become <code>SHOP-1042</code>. Its address "Dorpsstraat 12" has become a street and a house number, and "Netherlands" has become <code>NL</code>. Each <code>xmlns</code> names the vocabulary that its elements belong to. The envelope's is SOAP's own, and it is the same in every SOAP 1.1 message. That of <code>BookShipment</code> is the carrier's own, which its WSDL gives as <code>targetNamespace</code>.</p>
 <p>The box office's own message is described in its WSDL, at the address that the NexEd page gives. Reading that file comes first: it names the operation, its fields and where to send it.</p>
 
 <h2>The translation: a lookup and three lines</h2>
@@ -108,22 +130,22 @@ String houseNumber = <mark>address.substring(space + 1)</mark>;</code></pre>
   <li><code>address.substring(space + 1)</code>: everything after it: the house number.</li>
 </ul>
 <p>These few lines hold the translation into the carrier's language. So they are worth a test of their own. For example: the test passes in the address <code>Dorpsstraat 12</code>, and looks for the street <code>Dorpsstraat</code> and the house number <code>12</code> in the XML. Such a test needs no carrier.</p>
-<p>For Ticket Drop, the table at the top of this part lists what its layer must translate.</p>
+<p>For Ticket Drop, the table at the top of this part lists what its layer must translate. The box office's WSDL lists every field that the message needs.</p>
 
 <h2>The choice: generate the client, or write the envelope</h2>
 <div class="table-scroll">
 <table>
   <tr><th></th><th>Generate from the WSDL</th><th>Write the envelope by hand</th></tr>
-  <tr><td>How</td><td>A tool reads the WSDL and writes Java classes for each message and each operation. The tool <a href="https://docs.oracle.com/javase/8/docs/technotes/tools/unix/wsimport.html"><code>wsimport</code></a> is one. It came with the JDK up to Java 10. Since Java 11 it is no longer part of the JDK (<a href="https://openjdk.org/jeps/320">JEP 320</a>), so a library brings it. The code then calls a Java method that is named after the operation, and the generated classes build the envelope, send it and read the response</td><td>The XML is a text with gaps for the values, sent with the app's usual HTTP client</td></tr>
-  <tr><td>The gain</td><td>Typed code that follows the contract</td><td>No extra library, and a dozen lines that anybody can read</td></tr>
-  <tr><td>The cost</td><td>A library, and one more step in the build. The generated classes carry the other system's names, so they too must stay inside the module that translates</td><td>The team must escape the values and read the response itself. And nothing notices when the other side changes the contract</td></tr>
+  <tr><td>How</td><td>A tool reads the WSDL and writes Java classes for each message and each operation. The tool <a href="https://docs.oracle.com/javase/8/docs/technotes/tools/unix/wsimport.html"><code>wsimport</code></a> is one. It came with the JDK up to Java 10. Since Java 11 it is no longer part of the JDK (<a href="https://openjdk.org/jeps/320">JEP 320</a>, the proposal that removed it), so a library brings it. The code then calls a Java method that is named after the operation, and the generated classes, with the library that runs them, build the envelope, send it and read the response</td><td>The XML is a text with gaps for the values, sent with the app's usual HTTP client</td></tr>
+  <tr><td>The gain</td><td>Typed code that follows the contract, as it was when the classes were generated</td><td>No extra library, and a dozen lines that anybody can read</td></tr>
+  <tr><td>The cost</td><td>A library, and one more step in the build. The generated classes carry the other system's names, so they too must stay inside the module that translates</td><td>The team must escape the values and read the response itself. And nothing in the build notices when the other side changes the contract</td></tr>
 </table>
 </div>
 <p>To escape a value means to replace the characters that XML reads as markup. A buyer called <code>Bob &amp; Co</code> must go into the envelope as <code>Bob &amp;amp; Co</code>.</p>
 
 
 <h2>The layer is an adapter, and the module is closed</h2>
-<p>Inside the web shop's module shipping, a listener hears each <code>OrderCompleted</code>, the event of <a href="08-events-inside-the-app.html">Part 8</a>, and hands it to one interface, in the shop's words. The interface returns the carrier's number for the parcel:</p>
+<p>Inside the web shop's module shipping, a listener hears each <code>OrderCompleted</code>, the event of <a href="08-events-inside-the-app.html">Part 8</a>, and hands it to one interface, in the shop's words. The interface's one method takes the event, and returns the carrier's number for the parcel, its proof that it has the booking:</p>
 <pre><code>interface Carrier {
     String bookShipment(OrderCompleted order);
 }</code></pre>
@@ -131,20 +153,27 @@ String houseNumber = <mark>address.substring(space + 1)</mark>;</code></pre>
 <p>One class, <code>SoapCarrier</code>, implements <code>Carrier</code> with SOAP. That class applies the Adapter pattern of the exam's criteria: it "allows objects with incompatible interfaces to collaborate" (<a href="https://refactoring.guru/design-patterns/adapter">Refactoring Guru</a>). <code>Carrier</code> is also a port, and <code>SoapCarrier</code> its adapter, as in <a href="05-ports-and-adapters.html">Part 5</a>.</p>
 <p>The adapter also decides which response from the other system counts as a yes. A response without a <code>Fault</code> may not be enough. The contract says what an accepted message looks like: for example, a field that says so, and a number for the booking. If the response does not have that, the adapter throws an exception. Then the listener fails, and the event's row stays open for a later delivery (<a href="09-an-event-that-survives-a-crash.html">Part 9</a>).</p>
 <p>The anti-corruption layer is the whole module, which keeps the other system's words out. The adapter is one class inside it.</p>
-<p>Such a module can be closed. If it only listens to an event, every class in it can be package-private: no <code>public</code> in front, so only classes in its package can use it (<a href="06-a-modular-monolith.html">Part 6</a>). The module then offers nothing to the other modules. The only way in is the event (<a href="08-events-inside-the-app.html">Part 8</a>). So no other module can even import a word of SOAP.</p>
+<p>Such a module can be closed. If it only listens to an event, every class that the team writes in it can be package-private: no <code>public</code> in front, so only classes in its package can use it (<a href="06-a-modular-monolith.html">Part 6</a>). The module then offers nothing to the other modules. The only way in is the event (<a href="08-events-inside-the-app.html">Part 8</a>). So no other module can even import a word of SOAP.</p>
 
 <h2>A call to another system needs timeouts</h2>
-<p>The box office is another system, on a network. It can be slow, or say nothing at all. So the call gets two limits, a <strong>connect timeout</strong> and a <strong>read timeout</strong>. How they are set depends on the HTTP client. For example, with one of Spring's classes that make the connections of an HTTP client, <a href="https://docs.spring.io/spring-framework/docs/current/javadoc-api/org/springframework/http/client/SimpleClientHttpRequestFactory.html"><code>SimpleClientHttpRequestFactory</code></a>:</p>
+<p>The box office is another system, on a network. It can be slow, or say nothing at all. So the call gets two limits, a <strong>connect timeout</strong> and a <strong>read timeout</strong>. How they are set depends on the HTTP client.</p>
+<p>Spring's <code>RestClient</code>, the HTTP client that the starter already uses for the payments, leaves the connections to a request factory: a Spring class that opens them. Spring has several request factories, and each has its own way to set the two limits. Two of them build on Java itself:</p>
+<ul>
+  <li><a href="https://docs.spring.io/spring-framework/docs/current/javadoc-api/org/springframework/http/client/SimpleClientHttpRequestFactory.html"><code>SimpleClientHttpRequestFactory</code></a> has a setter for each limit.</li>
+  <li><a href="https://docs.spring.io/spring-framework/docs/current/javadoc-api/org/springframework/http/client/JdkClientHttpRequestFactory.html"><code>JdkClientHttpRequestFactory</code></a> is "based on the Java HttpClient": Java's own client, in the package <code>java.net.http</code>. It has a setter for the read timeout only. The connect timeout goes on the <code>HttpClient</code> that it gets in its constructor.</li>
+</ul>
+<p>For example, with the first one:</p>
 <pre><code>factory.<mark>setConnectTimeout</mark>(Duration.ofSeconds(1));
 factory.<mark>setReadTimeout</mark>(Duration.ofSeconds(3));</code></pre>
-<p>Here <code>factory</code> is an object of that class, and the HTTP client is built with it, for example with <code>RestClient.builder().requestFactory(factory).build()</code>. With these two settings, the client waits at most 1 second for a connection to open. And it gives up when the response keeps it waiting for more than 3 seconds.</p>
-<p>Without such limits, a call can wait for as long as the other side stays silent. A missing timeout is easy to overlook, because the class then quietly uses "the system's default timeout" (its Javadoc for Spring Framework 7.1, read in December 2026).</p>
+<p>Here <code>factory</code> is an object of that class, and the HTTP client is built with it: <code>RestClient.builder().requestFactory(factory).build()</code>. With these two settings, the client waits at most 1 second for a connection to open. And it gives up when the response keeps it waiting for more than 3 seconds.</p>
+<p>A missing timeout is easy to overlook. <code>SimpleClientHttpRequestFactory</code> sets both limits on Java's <code>URLConnection</code>, which opens each of its connections. Without a setting, it keeps "the system's default timeout" (its Javadoc for Spring Framework 7.1, read in December 2026), and the Javadoc does not say what that is. For a <code>URLConnection</code>, "A timeout of zero is interpreted as an infinite timeout" (<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/net/URLConnection.html">its Javadoc</a>). So if that default is zero, a call without a limit of its own waits for as long as the other side stays silent.</p>
 <p>The 1 and the 3 seconds are examples: both are choices. A short limit frees the caller sooner. But it also gives up on more calls that the other side would still have answered.</p>
 <p>After a timeout, the caller does not know what the other side did: <a href="12-exactly-once.html">Part 12</a> deals with that.</p>
 
 <h2>Traps</h2>
 <ul>
-  <li>If the translation trusts the shape of a value, it breaks on the first value that looks different. Taking the last word as the house number works for <code>Dorpsstraat 12</code>, and fails for <code>Dorpsstraat 12 A</code>. The layer is the one place for such a guess, so the layer's test should make that guess explicit. Ticket Drop's layer has such a value too: the label of a seat.</li>
+  <li><p>If the translation trusts the shape of a value, it breaks on the first value that looks different. Taking the last word as the house number works for <code>Dorpsstraat 12</code>, and fails for <code>Dorpsstraat 12 A</code>.</p>
+  <p>The layer is the one place for such a guess. So the layer's test should show what the layer expects of an address: <code>Dorpsstraat 12</code> gives the street <code>Dorpsstraat</code> and the house number <code>12</code>. Ticket Drop's layer has such a value too: the label of a seat.</p></li>
   <li>If a hand-written envelope takes a buyer's name as it is, a name with <code>&amp;</code> or <code>&lt;</code> in it breaks the XML, or changes what the XML says.</li>
   <li><p>If the lookup has no code for a value, such as a concert that has no performance code at the venue, the layer should not make one up in silence: the other side will not know that code. The layer should fail, so that somebody notices.</p>
   </li>
@@ -171,7 +200,9 @@ factory.<mark>setReadTimeout</mark>(Duration.ofSeconds(3));</code></pre>
 
 <div class="callout">
   <span class="label">Exam</span>
-  <p><strong>Creational &amp; Structural Pattern Execution.</strong> Sufficient: "Accurately implements patterns like Factory, Singleton, and Adapter to solve specific structural problems." A class that speaks SOAP behind an interface in the app's own words is an Adapter. The structural problem that it solves: two interfaces that do not fit. The Good level, patterns combined, is the Pattern Workshop's (level 14).</p>
+  <p><strong>Creational &amp; Structural Pattern Execution.</strong> Sufficient: "Accurately implements patterns like Factory, Singleton, and Adapter to solve specific structural problems." A class that speaks SOAP behind an interface in the app's own words is an Adapter.</p>
+  <p>The structural problem that it solves: two interfaces that do not fit. In the web shop, one is the shop's own interface <code>Carrier</code>, with <code>bookShipment(OrderCompleted)</code>. The other is the carrier's SOAP operation <code>BookShipment</code>, with its four fields.</p>
+  <p>The Good level, patterns combined, is explained in the Pattern Workshop (level 14). No level has you build it.</p>
 </div>
 
 <h2>Check yourself</h2>
@@ -180,7 +211,7 @@ factory.<mark>setReadTimeout</mark>(Duration.ofSeconds(3));</code></pre>
 
 <hr>
 <footer class="lesson-footer">
-  <p>Previous: <a href="10-tests-with-in-memory-fakes.html">Tests with in-memory fakes, a use case without database or server</a>. Next: <a href="12-exactly-once.html">Exactly once, a listener that drops repeats</a>. <a href="index.html">All parts of level 4</a>.</p>
+  <p>Previous: <a href="10-tests-with-in-memory-fakes.html">Tests with in-memory fakes, and the repository behind them</a>. Next: <a href="12-exactly-once.html">Exactly once, a listener that drops repeats</a>. <a href="index.html">All parts of level 4</a>.</p>
 </footer>
 </main>
 <script src="../assets/quiz.js"></script>
@@ -204,7 +235,7 @@ renderQuiz('quiz', [
       'Both of the sides, as one shared kernel',
     ],
     correct: 0,
-    explain: 'The upstream side will not change its words for one user. The downstream side depends on it, and protects its own model with a layer that offers the other system "in terms of your own domain model".',
+    explain: 'The upstream side will not change its words for one user. The downstream side depends on it, and protects its own model with a layer that offers the other system "in terms of your own domain model". A shared kernel is another relation, in which two sides share a part of one model: then nobody translates.',
   },
   {
     q: 'A system\'s words for another company\'s data get into its own tables and events. What does that cost later?',
@@ -217,6 +248,26 @@ renderQuiz('quiz', [
     explain: 'The app\'s model is then shaped by the other company\'s. A change on the other side, or a second partner with other words, means changes in every place where those words got in. The changes would stay in one place only with a translator at the border.',
   },
   {
+    q: 'A team uses the other system\'s words in its own code, so that it writes no translator. What is that way called?',
+    options: [
+      'Conformist: the app follows the other side\'s model',
+      'Anti-corruption layer: the app keeps its own words',
+      'Adapter: one class turns one interface into another',
+    ],
+    correct: 0,
+    explain: 'Evans calls it conformist: the downstream side conforms to the model of the upstream side. It writes no translator, and in return it can no longer name things in its own way. An anti-corruption layer is the opposite way, and an adapter is one class inside such a layer.',
+  },
+  {
+    q: 'When is it a fair choice to follow the other system\'s words, with no translator?',
+    options: [
+      'When a second system with other words may come soon',
+      'When the other system speaks SOAP, and not plain JSON',
+      'When its words fit your own model as they are',
+    ],
+    correct: 2,
+    explain: 'Following saves the translator, and costs the app its own words. That is a good trade only when the other side\'s words already fit the app\'s model. A second system with other words is a reason to translate. The protocol says nothing about whether the words fit.',
+  },
+  {
     q: 'In a SOAP message, where is the data of the call?',
     options: [
       'In HTTP headers of the POST',
@@ -224,7 +275,7 @@ renderQuiz('quiz', [
       'In the body, inside the envelope',
     ],
     correct: 2,
-    explain: 'Every SOAP message is an XML document: an envelope, an optional header and a body. The data of the call is in the body. The whole document travels in an HTTP POST.',
+    explain: 'Every SOAP message is an XML document: an envelope, an optional header and a body. The data of the call is in the body. The whole document travels in an HTTP POST: the HTTP headers and the address only carry it, and the SOAP header is a part of the envelope, not an HTTP header.',
   },
   {
     q: 'How does a SOAP service report an error?',
@@ -264,17 +315,17 @@ renderQuiz('quiz', [
       'Nothing, until a call is refused',
     ],
     correct: 2,
-    explain: 'By hand, the XML is a text with gaps for the values, and nothing ties it to the contract. The compiler sees only a string, and a WSDL is a file that changes nothing by itself. So the team notices when the other side starts to refuse its messages. Generated classes would follow the contract at the next build.',
+    explain: 'By hand, the XML is a text with gaps for the values, and nothing ties it to the contract. The compiler sees only a string, and a WSDL is a file that changes nothing by itself. So the team notices when the other side starts to refuse its messages. Generated classes would follow the new contract once they are generated again from the new WSDL.',
   },
   {
-    q: 'A customer is called "Bo & Co". The name goes into a hand-written XML message as it is. What happens?',
+    q: 'A customer is called "Bob & Co". The name goes into a hand-written XML message as it is. What happens?',
     options: [
       'Nothing: XML accepts every character as text',
       'The XML breaks, or says something else',
       'The other system removes the sign itself',
     ],
     correct: 1,
-    explain: 'XML reads characters such as & and < as markup. A value with one of them must be escaped: the & becomes &amp;. Otherwise the message is no longer valid XML, or it means something else.',
+    explain: 'XML reads characters such as & and < as markup. A value with one of them must be escaped: the & becomes &amp;. Otherwise the message is no longer valid XML, or it means something else. The other system reads what it gets, and cannot know what the sender meant.',
   },
   {
     q: 'In a module that translates for another system, one class speaks SOAP behind an interface in the app\'s own words. Which pattern does that class apply?',
@@ -294,7 +345,7 @@ renderQuiz('quiz', [
       'Log it, and mark the event done',
     ],
     correct: 0,
-    explain: 'The adapter decides which response counts as a yes, by the contract. Without that yes, it throws. Then the listener fails, the event\'s row stays open, and a later delivery tries again.',
+    explain: 'The adapter decides which response counts as a yes, by the contract. Without that yes, it throws. Then the listener fails, the event\'s row stays open, and a later delivery tries again. If it returned normally, or logged and returned, the row would be done, and a sale that the other system never took would count as reported.',
   },
   {
     q: 'A module only listens to an event, and all its classes are package-private. What can another module import from it?',
@@ -334,7 +385,7 @@ renderQuiz('quiz', [
       'More calls end without a known result',
     ],
     correct: 2,
-    explain: 'A short limit frees the caller sooner. But it also gives up on calls that the other side would still have answered, and after each of those the caller does not know what the other side did.',
+    explain: 'A short limit frees the caller sooner. But it also gives up on calls that the other side would still have answered, and after each of those the caller does not know what the other side did. The XML stays the same whatever the limit, and a connection is freed sooner, not later.',
   },
   {
     q: 'A layer takes the last word of an address as the house number. Where should that guess be made explicit?',
@@ -364,7 +415,7 @@ renderQuiz('quiz', [
       'Its code depends on the event\'s shape',
     ],
     correct: 2,
-    explain: 'Every class behind the port then reads the event\'s fields, so a change to the event reaches all of them. A small type of the module\'s own, filled in one place, keeps that change in one place. The price is one more type, and the code that fills it.',
+    explain: 'Every class behind the port then reads the event\'s fields, so a change to the event reaches all of them. A small type of the module\'s own, filled in one place, keeps that change in one place. The price is one more type, and the code that fills it. The module can still be tested, and its classes can stay package-private: the event is public anyway.',
   },
   {
     q: 'What does a client that is generated from the WSDL gain over a hand-written envelope?',
@@ -379,12 +430,12 @@ renderQuiz('quiz', [
   {
     q: 'A call to another system has no timeouts set, and the other side stays silent. What can happen to the call?',
     options: [
-      'It waits as long as the silence',
+      'It waits with no limit at all',
       'It fails at once with an error',
       'It is retried by the HTTP client',
     ],
     correct: 0,
-    explain: 'Without limits, the caller waits for as long as the other side says nothing, and keeps a thread busy all that time. A missing timeout is easy to overlook, because nothing fails while the other side is fast.',
+    explain: 'Without limits, the caller waits for as long as the other side says nothing, and keeps a thread busy all that time. A missing timeout is easy to overlook, because nothing fails while the other side is fast. Nothing fails at once either, and a client that waits does not try again: it is still waiting.',
   },
   {
     q: 'The venue renames the field SeatRow to RowLetter. With an anti-corruption layer in place, what must change in Ticket Drop?',
