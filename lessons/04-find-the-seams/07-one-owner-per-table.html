@@ -10,7 +10,7 @@
 <body>
 <main>
 <header class="lesson-header">
-  <p class="kicker">Level 4, Find the Seams &middot; part 7 of 12 &middot; about 25 minutes</p>
+  <p class="kicker">Level 4, Find the Seams &middot; part 7 of 12 &middot; about 26 minutes</p>
   <h1>One owner per table</h1>
 </header>
 <p class="steps" data-steps="3">You need this for: step 3 of level 4.</p>
@@ -118,10 +118,10 @@
 <p><strong>What it costs.</strong> The two places can disagree. Say the catalogue renames the product to "Blue teapot, 1 litre". The row in <code>products</code> gets the new name. Anna's order line keeps "Blue teapot", and nothing in the database notices the difference.</p>
 <p>So for every fact that a team stores twice, it must answer one question: may the second place hold an old value?</p>
 <ul>
-  <li><strong>Yes, an old value is fine.</strong> Say the shop's team decides that an order must keep showing the name under which Anna bought the product. Then the module order writes the name once, at the sale, and never again. The cost is a little more data in each order line, and a page that shows another name than the catalogue does.</li>
+  <li><strong>Yes, an old value is fine.</strong> Say the shop's team decides that an order must keep showing the name under which Anna bought the product. Then at the sale, the module order asks the catalogue for the name, through its API, and writes it into the order line. It never writes it again. The cost is a little more data in each order line, and a page that shows another name than the catalogue does.</li>
   <li><strong>No, it must show today's value.</strong> Say the team decides that "My orders" must show the new name. Then the catalogue must tell the module order about every rename, for example with an event (<a href="08-events-inside-the-app.html">Part 8</a>). And the module order must update all its lines for that product. That is more code, and for a short time the two places still differ.</li>
 </ul>
-<p>Level 8 builds on the second answer: it keeps a table that is made only for reading, and events keep that table up to date.</p>
+<p>A pattern named CQRS, short for Command Query Responsibility Segregation, builds on the answer "No, it must show today's value". It keeps tables that are made only for reading, and events keep those tables up to date. In the web shop, the page "My orders" would read a table that is made only for that page. No level builds CQRS, and level 5 explains it.</p>
 <p>In both cases, only the owner changes the fact: the catalogue's row says what the product is called today. The second place is for showing. For a decision, a module asks the owner (Traps, below).</p>
 <p>When is storing a fact twice worth its cost? Across two modules, it is one way to do without the join: the next section compares it with two other ways. Inside one module, a join is allowed and always shows today's value. So the tables inside a module usually stay normalised.</p>
 
@@ -131,7 +131,7 @@
 <table>
   <tr><th>The way</th><th>What "My tickets" shows</th><th>What it costs</th></tr>
   <tr><td>A join on the other module's tables</td><td>Today's name</td><td>"My tickets" breaks when the owner changes its tables, and the test of the borders does not notice</td></tr>
-  <tr><td>A call into the owner at every read</td><td>Today's name</td><td>One more call for every list. If the owner later becomes a service of its own (level 5), "My tickets" probably fails whenever that service is down, because a call to a service that is down fails</td></tr>
+  <tr><td>A call into the owner at every read</td><td>Today's name</td><td>One more call for every list. If the owner ran as a service of its own, "My tickets" would probably fail whenever that service is down, because a call to a service that is down fails</td></tr>
   <tr><td>The name stored with the order (denormalised)</td><td>The name at the moment of the sale, also after the concert is renamed</td><td>The concert's name is stored twice: in its owner's table, and with the order. When the concert is renamed, the order keeps the old name. So "My tickets" then shows another name than it did before this level, and the NexEd page asks that "Behaviour stays the same"</td></tr>
 </table>
 </div>
@@ -141,12 +141,12 @@
 
 <h2>The cache and the replica belong to the owner too</h2>
 <p>Since level 3, Ticket Drop has a cache and a replica, a second Postgres that serves reads (<a href="../03-cheap-wins-first/index.html">level 3</a>). Say its seat maps come from both. The NexEd page asks that both "end up inside the module that owns the data". So the module that owns the table <code>seats</code> alone decides where a seat map comes from.</p>
-<p>Say Anna buys seat B12. The code of the sale asks the owner of the seats to mark the seat as sold, with one call. The owner marks B12 as sold in its table. If its cache is cleared when a seat changes (level 3), the owner clears it too. Otherwise a seat map in the cache would still show B12 as held.</p>
-<p>The caller does not have to clear a cache. It does not even have to know that the owner has one. So the owner can change its cache, or drop it, and the caller's code stays as it is.</p>
+<p>Say Anna buys seat B12, and the owner of the seats marks it as sold in its table. If its cache is cleared when a seat changes (level 3), the owner clears it too. Otherwise a seat map in the cache would still show B12 as held.</p>
+<p>The code of the sale does not have to clear a cache. It does not even have to know that the owner has one. So the owner can change its cache, or drop it, and the code of the sale stays as it is.</p>
 
 <h2>Who checks the rule</h2>
 <p>Neither the database nor the test of the borders checks it. The test of the borders does not read SQL (<a href="06-a-modular-monolith.html">Part 6</a>). And the database lets the app's one database user touch every table.</p>
-<p>One way to check it: a search over the source files, run with every build. For one table, the search prints every file in which that table's name follows one of the SQL words <code>from</code>, <code>join</code>, <code>update</code> and <code>into</code>. The rule holds when every file that it prints lies in the owner's package.</p>
+<p>One way to check it: a search over the source files, run with every build. For one table, the search prints every file in which that table's name follows an SQL word such as <code>from</code> or <code>join</code>. The rule holds when every file that it prints lies in the owner's package.</p>
 <p>The price: the search finds only SQL that is written out as text. It misses a table name that the code puts together at run time.</p>
 
 <h2>Traps</h2>
@@ -169,7 +169,7 @@
 <details>
   <summary>FAQ (2 questions)</summary>
   <p><strong>Is it not bad database design to store one fact twice?</strong> Inside one module it usually is: there the tables stay normalised, and a join is fine. Across two modules, the second place is the price of their independence. The page of microservices.io names the same problem for services: "Some queries must join data that is owned by multiple services."</p>
-  <p><strong>Do the later levels keep this rule?</strong> Yes. From level 5 the modules are services, and each service owns its tables.</p>
+  <p><strong>Do the later levels keep this rule?</strong> Yes. At level 5 the box office module becomes an app of its own. A table that the module owns, such as a table of reported sales (<a href="12-exactly-once.html">Part 12</a>), goes with it. So the owner of that table is then an app, not a module.</p>
 </details>
 
 <h2>Check yourself</h2>
@@ -337,7 +337,7 @@ renderQuiz('quiz', [
   {
     q: 'A build runs a search over the source files, for SQL that names a table outside its owner\'s package. What does the search miss?',
     options: [
-      'A table name in an UPDATE statement',
+      'A table name in a FROM clause',
       'A table name in a JOIN clause',
       'A table name built at run time',
     ],

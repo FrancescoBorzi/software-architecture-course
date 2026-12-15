@@ -169,7 +169,7 @@ void verifiesTheModuleBorders() {
 <details>
   <summary>FAQ (4 questions)</summary>
   <p><strong>My PHP or TypeScript project has no package-private classes. How do I check the borders between modules there?</strong> With a tool that is not part of the language. In PHP, that tool is <a href="https://github.com/deptrac/deptrac">Deptrac</a>. For TypeScript in an Nx workspace, it is the lint rule <a href="https://nx.dev/docs/features/enforce-module-boundaries"><code>@nx/enforce-module-boundaries</code></a>.</p>
-  <p><strong>Do the later levels keep the test of the module borders?</strong> Level 5 cuts the app into services. This test checks modules inside one app, so between services it has nothing left to check.</p>
+  <p><strong>Do the later levels keep the test of the module borders?</strong> Yes, inside Ticket Drop's shop, the app that sells the tickets. At level 5 the box office module leaves the shop and becomes an app of its own. The test looks for modules under the shop's main package, so it still checks the modules that stay there. But it cannot see the box office app: the two apps share no code.</p>
   <p><strong>How does a module list the modules that it may use, or open one more package?</strong> With two annotations of Spring Modulith. Both go into <code>package-info.java</code>, Java's file for annotations on a whole package.</p>
   <ul>
     <li><code>@ApplicationModule(allowedDependencies = "order")</code> lists the allowed modules: the rule "Only the allowed modules" above. In the web shop, this line would go into the file of shipping, which listens for order's event: shipping may use order, and no other module.</li>
@@ -178,7 +178,8 @@ void verifiesTheModuleBorders() {
 
   <p><strong>What is the difference between Spring Modulith and ArchUnit?</strong> Both are libraries that check the structure of the code in a test, by reading the compiled classes. The difference is who writes the rules.</p>
   <ul>
-    <li>ArchUnit is "a free, simple and extensible library for checking the architecture of your Java code" (<a href="https://www.archunit.org/">archunit.org</a>). It brings no rules of its own: a team writes each rule as a test, and a rule can be about any class or package. For example: no class whose name ends in <code>Controller</code> may use a class whose name starts with <code>Jdbc</code>. That rule is about the tiers inside a module (<a href="03-inside-a-module.html">Part 3</a>).</li>
+    <li><p>ArchUnit is "a free, simple and extensible library for checking the architecture of your Java code" (<a href="https://www.archunit.org/">archunit.org</a>). It checks nothing by itself: a team writes each rule as a test, from scratch or with one of ArchUnit's ready-made rules, and a rule can be about any class or package.</p>
+    <p>For example: no class whose name ends in <code>Controller</code> may use a class whose name starts with <code>Jdbc</code>. That rule is about the tiers inside a module (<a href="03-inside-a-module.html">Part 3</a>).</p></li>
     <li>Spring Modulith knows only modules, one per package under the main package. Its three rules for the modules are built in. So a team writes no rule: the test is the one call <code>verify()</code>. But <code>verify()</code> has no rule for what happens inside a module, such as the rule on controllers above.</li>
   </ul>
   <p>The two also work together. Spring Modulith itself reads the classes with ArchUnit: its build file lists ArchUnit as a library that it needs (the build file of version 2.0.9, read in December 2026). So a team that wants one more rule writes it with ArchUnit, in a test next to the one with <code>verify()</code>.</p>
